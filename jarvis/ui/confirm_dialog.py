@@ -15,21 +15,28 @@ _YES_PHRASES = {
     "yes",
     "yeah",
     "yep",
+    "sure",
+    "ok",
+    "okay",
     "confirm",
     "proceed",
     "go ahead",
     "do it",
     "approve",
+    "show it",
+    "show overlay",
 }
 _NO_PHRASES = {
     "no",
     "nope",
+    "nah",
     "cancel",
     "stop",
     "abort",
     "never mind",
     "negative",
     "don't",
+    "no overlay",
 }
 _GRAMMAR_DISTRACTORS = [
     "the",
@@ -64,8 +71,8 @@ def parse_confirmation_intent(text: str) -> Optional[bool]:
     for phrase in ("never mind",):
         if phrase in clean:
             return False
-    yes_hit = bool(tokens & {"yes", "yeah", "yep", "confirm", "proceed", "approve"})
-    no_hit = bool(tokens & {"no", "nope", "cancel", "stop", "abort", "negative", "don't"})
+    yes_hit = bool(tokens & {"yes", "yeah", "yep", "sure", "ok", "okay", "confirm", "proceed", "approve"})
+    no_hit = bool(tokens & {"no", "nope", "nah", "cancel", "stop", "abort", "negative", "don't"})
     if yes_hit and not no_hit:
         return True
     if no_hit and not yes_hit:
@@ -88,9 +95,16 @@ class ConfirmActionDialog(QDialog):
         vosk_model=None,
         ask_by_voice: bool = True,
         listen_timeout: float = 14.0,
+        badge_text: str = "SAFETY CONFIRMATION",
+        title_text: Optional[str] = None,
+        yes_label: str = "Proceed (Yes)",
+        no_label: str = "Cancel (No)",
+        accent_color: str = "#fb7185",
+        confirm_bg: str = "#e11d48",
+        confirm_hover: str = "#f43f5e",
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("NOVA — Confirm Action")
+        self.setWindowTitle(f"NOVA — {title_text or 'Confirm Action'}")
         self.setModal(True)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         self.setFixedWidth(420)
@@ -103,31 +117,31 @@ class ConfirmActionDialog(QDialog):
         self._decided = False
 
         self.setStyleSheet(
-            """
-            QDialog {
+            f"""
+            QDialog {{
                 background-color: #0b1220;
                 color: #e2e8f0;
                 border: 1px solid #334155;
-            }
-            QLabel { color: #e2e8f0; }
-            QPushButton {
+            }}
+            QLabel {{ color: #e2e8f0; }}
+            QPushButton {{
                 padding: 8px 18px;
                 border-radius: 8px;
                 font-weight: 600;
                 font-size: 13px;
-            }
-            QPushButton#CancelBtn {
+            }}
+            QPushButton#CancelBtn {{
                 background-color: #1e293b;
                 color: #cbd5e1;
                 border: 1px solid #334155;
-            }
-            QPushButton#CancelBtn:hover { background-color: #334155; }
-            QPushButton#ConfirmBtn {
-                background-color: #e11d48;
+            }}
+            QPushButton#CancelBtn:hover {{ background-color: #334155; }}
+            QPushButton#ConfirmBtn {{
+                background-color: {confirm_bg};
                 color: white;
                 border: none;
-            }
-            QPushButton#ConfirmBtn:hover { background-color: #f43f5e; }
+            }}
+            QPushButton#ConfirmBtn:hover {{ background-color: {confirm_hover}; }}
             """
         )
 
@@ -135,11 +149,11 @@ class ConfirmActionDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        badge = QLabel("SAFETY CONFIRMATION")
-        badge.setStyleSheet("color: #fb7185; font-size: 10px; font-weight: 700; letter-spacing: 1.5px;")
+        badge = QLabel(badge_text)
+        badge.setStyleSheet(f"color: {accent_color}; font-size: 10px; font-weight: 700; letter-spacing: 1.5px;")
         layout.addWidget(badge)
 
-        title = QLabel(action_name.replace("_", " ").title())
+        title = QLabel(title_text or action_name.replace("_", " ").title())
         title.setStyleSheet("font-size: 16px; font-weight: 700; color: #f8fafc;")
         layout.addWidget(title)
 
@@ -159,10 +173,10 @@ class ConfirmActionDialog(QDialog):
 
         btns = QHBoxLayout()
         btns.addStretch()
-        cancel_btn = QPushButton("Cancel (No)")
+        cancel_btn = QPushButton(no_label)
         cancel_btn.setObjectName("CancelBtn")
         cancel_btn.clicked.connect(self._manual_cancel)
-        confirm_btn = QPushButton("Proceed (Yes)")
+        confirm_btn = QPushButton(yes_label)
         confirm_btn.setObjectName("ConfirmBtn")
         confirm_btn.clicked.connect(self._manual_accept)
         btns.addWidget(cancel_btn)

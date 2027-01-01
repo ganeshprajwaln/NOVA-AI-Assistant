@@ -48,7 +48,18 @@ class JarvisAgent:
         screen_watcher: Optional[ScreenWatcher] = None,
         second_brain: Optional[SecondBrain] = None,
         on_overlay_toggle: Optional[Callable[[bool], None]] = None,
+        on_ask_timer_overlay: Optional[Callable[[str, str], bool]] = None,
         cancel_event: Optional[threading.Event] = None,
+        clipboard_history=None,
+        app_triggers=None,
+        notification_watcher=None,
+        speaker_lock=None,
+        plugin_manager=None,
+        on_voice_lock_changed: Optional[Callable[[bool], None]] = None,
+        phone_remote=None,
+        meeting_recorder=None,
+        screen_time=None,
+        window_memory=None,
     ) -> None:
         self.config = config
         self.productivity = productivity
@@ -60,6 +71,17 @@ class JarvisAgent:
         self.second_brain = second_brain
         self.on_progress = on_progress
         self.on_overlay_toggle = on_overlay_toggle
+        self.on_ask_timer_overlay = on_ask_timer_overlay
+        self.clipboard_history = clipboard_history
+        self.app_triggers = app_triggers
+        self.notification_watcher = notification_watcher
+        self.speaker_lock = speaker_lock
+        self.plugin_manager = plugin_manager
+        self.on_voice_lock_changed = on_voice_lock_changed
+        self.phone_remote = phone_remote
+        self.meeting_recorder = meeting_recorder
+        self.screen_time = screen_time
+        self.window_memory = window_memory
         self.cancel_event = cancel_event or threading.Event()
         self.client = OllamaClient(config.ollama_host)
         self.gemini = GeminiClient(config.gemini_api_key, config.gemini_model)
@@ -74,13 +96,51 @@ class JarvisAgent:
             second_brain=self.second_brain,
             on_progress=self.on_progress,
             on_overlay_toggle=self.on_overlay_toggle,
+            on_ask_timer_overlay=self.on_ask_timer_overlay,
             cancel_event=self.cancel_event,
+            clipboard_history=self.clipboard_history,
+            app_triggers=self.app_triggers,
+            notification_watcher=self.notification_watcher,
+            speaker_lock=self.speaker_lock,
+            plugin_manager=self.plugin_manager,
+            llm_ask=self.quick_llm_ask,
+            on_voice_lock_changed=self.on_voice_lock_changed,
+            phone_remote=self.phone_remote,
+            meeting_recorder=self.meeting_recorder,
+            screen_time=self.screen_time,
+            window_memory=self.window_memory,
         )
         self.confirm_callback = confirm_callback
         self.on_tool_event = on_tool_event
         self.on_status = on_status
         self.history: List[Dict[str, Any]] = []
         self._gemini_history: List[Dict[str, Any]] = []
+
+    def quick_llm_ask(self, prompt: str) -> str:
+        """One-shot short LLM helper for clipboard AI actions and webpage summarization."""
+        if (self.config.ai_provider or "gemini").lower() == "gemini" and resolve_gemini_key(self.config.gemini_api_key):
+            try:
+                res = self.gemini.generate(
+                    contents=[{"role": "user", "parts": [{"text": prompt}]}],
+                    system_prompt="Respond concisely with zero markdown unless asked.",
+                    temperature=0.2,
+                )
+                parts = (res.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                text = " ".join(str(p.get("text", "")).strip() for p in parts if p.get("text")).strip()
+                if text:
+                    return text
+            except Exception:
+                pass
+        try:
+            resp = self.client.chat(
+                model=self.config.ollama_model,
+                messages=[{"role": "user", "content": prompt}],
+                tools=[],
+                temperature=0.2,
+            )
+            return str((resp.get("message") or {}).get("content") or "").strip()
+        except Exception as exc:
+            raise RuntimeError(f"AI model unavailable: {exc}") from exc
 
     def reload_config(self, config: JarvisConfig) -> None:
         self.config = config
@@ -97,7 +157,19 @@ class JarvisAgent:
             second_brain=self.second_brain,
             on_progress=self.on_progress,
             on_overlay_toggle=self.on_overlay_toggle,
+            on_ask_timer_overlay=self.on_ask_timer_overlay,
             cancel_event=self.cancel_event,
+            clipboard_history=self.clipboard_history,
+            app_triggers=self.app_triggers,
+            notification_watcher=self.notification_watcher,
+            speaker_lock=self.speaker_lock,
+            plugin_manager=self.plugin_manager,
+            llm_ask=self.quick_llm_ask,
+            on_voice_lock_changed=self.on_voice_lock_changed,
+            phone_remote=self.phone_remote,
+            meeting_recorder=self.meeting_recorder,
+            screen_time=self.screen_time,
+            window_memory=self.window_memory,
         )
 
     def clear_history(self) -> None:

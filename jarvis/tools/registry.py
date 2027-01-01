@@ -5,28 +5,41 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from jarvis.config import JarvisConfig
+from jarvis.core import updater
+from jarvis.core.phone_remote import PhoneRemoteServer
 from jarvis.tools import (
     apps,
+    browser_tabs,
     clipboard,
     doc_qa,
+    downloads_cleaner,
     files_web,
     google_workspace,
     gui_agent,
     gui_auto,
     jarvis_extras,
     media_apps,
+    notifications,
+    now_playing,
     power_ops,
     system_ctrl,
     ui_control,
+    undo,
     vision,
 )
+from jarvis.tools.app_triggers import AppTriggerManager
 from jarvis.tools.automations import AutomationManager
 from jarvis.tools.jarvis_extras import MemoryManager
-from jarvis.tools.productivity import ProductivityManager
+from jarvis.tools.meeting_notes import MeetingRecorder
+from jarvis.tools.plugin_loader import PluginManager
+from jarvis.tools.productivity import ProductivityManager, parse_duration_seconds
 from jarvis.tools.routines import RoutineManager
+from jarvis.tools.screen_time import ScreenTimeTracker
 from jarvis.tools.screen_watch import ScreenWatcher
 from jarvis.tools.second_brain import SecondBrain
 from jarvis.tools.shortcuts import ShortcutManager
+from jarvis.tools.window_memory import WindowMemoryTracker
+from jarvis.voice.speaker_lock import SpeakerLock
 
 
 @dataclass
@@ -297,6 +310,100 @@ class ToolRegistry:
             return ("get_upcoming_events", {})
         if text in {"brain status", "second brain status"}:
             return ("brain_status", {})
+        if text in {"undo", "undo that", "undo last", "undo last action", "revert that"}:
+            return ("undo_last_action", {})
+        if text in {"undo history", "what can i undo"}:
+            return ("list_undo_history", {})
+        if text in {"check for updates", "check updates", "any updates", "update nova"}:
+            return ("check_for_updates", {})
+        if text in {"download update", "download latest update"}:
+            return ("download_update", {})
+        if text in {"start focus", "start focus mode", "start pomodoro", "pomodoro"}:
+            return ("start_pomodoro", {})
+        if text in {"stop focus", "stop focus mode", "stop pomodoro", "end focus"}:
+            return ("stop_pomodoro", {})
+        if text in {"start stopwatch", "stopwatch"}:
+            return ("start_stopwatch", {})
+        if text in {"pause stopwatch"}:
+            return ("pause_stopwatch", {})
+        if text in {"resume stopwatch"}:
+            return ("resume_stopwatch", {})
+        if text in {"stop stopwatch", "clear stopwatch", "reset stopwatch"}:
+            return ("stop_stopwatch", {})
+        if text in {"clipboard history", "show clipboard history", "recent copies"}:
+            return ("clipboard_history", {})
+        if text in {"summarize clipboard", "summarize what i copied"}:
+            return ("clipboard_ai_action", {"action": "summarize"})
+        if text in {"fix grammar", "fix clipboard grammar"}:
+            return ("clipboard_ai_action", {"action": "fix_grammar"})
+        if text in {"organize downloads", "clean up downloads", "sort downloads"}:
+            return ("organize_downloads", {})
+        if text in {"preview downloads cleanup", "preview organize downloads"}:
+            return ("preview_organize_downloads", {})
+        if text in {"preview temp cleanup", "how much temp junk"}:
+            return ("preview_temp_cleanup", {})
+        if text in {"clean temp files", "clear temp files", "clean junk files"}:
+            return ("clean_temp_files", {})
+        if text in {"reopen tab", "reopen closed tab", "restore tab"}:
+            return ("reopen_closed_tab", {})
+        if text in {"list tabs", "list browser tabs", "open tabs"}:
+            return ("list_browser_tabs", {})
+        if text in {"summarize page", "summarize this page", "summarize webpage"}:
+            return ("summarize_current_page", {})
+        if text in {"read notifications", "check notifications", "any notifications"}:
+            return ("read_notifications", {})
+        if text in {"unmute notifications"}:
+            return ("mute_notifications", {"minutes": 0})
+        if text in {"list triggers", "list app triggers", "my triggers"}:
+            return ("list_app_triggers", {})
+        if text in {"enroll my voice", "learn my voice", "register my voice", "voice lock setup"}:
+            return ("enroll_my_voice", {})
+        if text in {"voice lock status"}:
+            return ("voice_lock_status", {})
+        if text in {"enable voice lock", "turn on voice lock", "voice lock on"}:
+            return ("set_voice_lock", {"enabled": True})
+        if text in {"disable voice lock", "turn off voice lock", "voice lock off"}:
+            return ("set_voice_lock", {"enabled": False})
+        if text in {"list plugins", "show plugins", "my plugins"}:
+            return ("list_plugins", {})
+        if text in {"reload plugins", "refresh plugins"}:
+            return ("reload_plugins", {})
+        if text in {"what song is playing", "whats playing", "what's playing", "now playing", "current song"}:
+            return ("now_playing", {})
+        if text in {"start phone remote", "enable phone remote", "phone remote on"}:
+            return ("start_phone_remote", {})
+        if text in {"stop phone remote", "disable phone remote", "phone remote off"}:
+            return ("stop_phone_remote", {})
+        if text in {"phone remote status", "phone remote"}:
+            return ("phone_remote_status", {})
+        if text in {"start meeting notes", "record meeting", "start recording notes"}:
+            return ("start_meeting_notes", {})
+        if text in {"stop meeting notes", "stop recording meeting", "stop and summarize"}:
+            return ("stop_meeting_notes", {})
+        if text in {"screen time", "screen time today", "app usage", "app usage today"}:
+            return ("screen_time_summary", {"days": 1})
+        if text in {"screen time this week", "weekly screen time", "top apps this week"}:
+            return ("screen_time_summary", {"days": 7})
+        if text in {"what was i looking at", "recent windows", "window history"}:
+            return ("search_window_memory", {})
+        m = re.fullmatch(r"how\s+long\s+did\s+i\s+(?:use|play)\s+(.+?)(?:\s+today)?", text)
+        if m:
+            return ("app_usage", {"query": m.group(1).strip(), "days": 1})
+        m = re.fullmatch(r"(?:find\s+where\s+i\s+saw|when\s+did\s+i\s+see)\s+(.+)", text)
+        if m:
+            return ("search_window_memory", {"query": m.group(1).strip()})
+        m = re.fullmatch(r"mute\s+notifications\s+for\s+(\d+)\s*(?:mins?|minutes?|hours?|hrs?|h)?", text)
+        if m:
+            mins = int(m.group(1))
+            if "hour" in text or "hr" in text or text.endswith("h"):
+                mins *= 60
+            return ("mute_notifications", {"minutes": mins})
+        m = re.fullmatch(r"(?:find|switch\s+to|go\s+to)\s+(?:my\s+)?(.+?)\s+tab", text)
+        if m:
+            return ("find_browser_tab", {"query": m.group(1).strip()})
+        m = re.fullmatch(r"paste\s+(?:copy|item|clip)?\s*#?(\d+)", text)
+        if m:
+            return ("paste_from_history", {"index": int(m.group(1)), "paste_now": True})
         m = re.fullmatch(r"(?:search\s+(?:my\s+)?brain\s+for|what\s+did\s+i\s+write\s+about)\s+(.+)", text)
         if m:
             return ("ask_brain", {"query": m.group(1).strip()})
@@ -391,12 +498,20 @@ class ToolRegistry:
             return ("play_youtube", {"query": m.group(1).strip()})
 
         m = re.fullmatch(
-            r"set\s+(?:a\s+)?timer\s+(?:for\s+)?(.+?)(?:\s+(?:named|called|for)\s+(.+))?",
+            r"set\s+(?:a\s+)?(?:(\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s))\s+)?timer(?:\s+(?:for\s+)?(.+?))?(?:\s+(?:named|called|for)\s+(.+?))?(?:\s+(with(?:out)?\s+overlay|no\s+overlay))?",
             text,
         )
-        if m and re.search(r"\d", m.group(1)):
-            dur = m.group(1).strip()
-            return ("set_timer", {"duration": dur, "label": (m.group(2) or "Timer").strip()})
+        if m:
+            raw_dur = (m.group(1) or m.group(2) or "").strip()
+            if raw_dur and re.search(r"\d", raw_dur):
+                lbl = (m.group(3) or "Timer").strip()
+                ov_flag = (m.group(4) or "").strip().lower()
+                args: Dict[str, Any] = {"duration": raw_dur, "label": lbl}
+                if ov_flag == "with overlay":
+                    args["show_overlay"] = True
+                elif ov_flag in {"without overlay", "no overlay"}:
+                    args["show_overlay"] = False
+                return ("set_timer", args)
 
         m = re.fullmatch(r"remind\s+me\s+(in\s+.+?)\s+to\s+(.+)", text)
         if m:
@@ -468,7 +583,19 @@ def build_default_registry(
     second_brain: Optional[SecondBrain] = None,
     on_progress: Optional[Callable[[str], None]] = None,
     on_overlay_toggle: Optional[Callable[[bool], None]] = None,
+    on_ask_timer_overlay: Optional[Callable[[str, str], bool]] = None,
     cancel_event: Optional[Any] = None,
+    clipboard_history: Optional[clipboard.ClipboardHistoryManager] = None,
+    app_triggers: Optional[AppTriggerManager] = None,
+    notification_watcher: Optional[notifications.NotificationWatcher] = None,
+    speaker_lock: Optional[SpeakerLock] = None,
+    plugin_manager: Optional[PluginManager] = None,
+    llm_ask: Optional[Callable[[str], str]] = None,
+    on_voice_lock_changed: Optional[Callable[[bool], None]] = None,
+    phone_remote: Optional[PhoneRemoteServer] = None,
+    meeting_recorder: Optional[MeetingRecorder] = None,
+    screen_time: Optional[ScreenTimeTracker] = None,
+    window_memory: Optional[WindowMemoryTracker] = None,
 ) -> ToolRegistry:
     reg = ToolRegistry(config)
     pm = productivity or ProductivityManager()
@@ -478,6 +605,15 @@ def build_default_registry(
     sm = shortcuts or ShortcutManager()
     sw = screen_watcher or ScreenWatcher(config)
     sb = second_brain or SecondBrain()
+    chm = clipboard_history or clipboard.ClipboardHistoryManager()
+    atm = app_triggers or AppTriggerManager()
+    nw = notification_watcher or notifications.NotificationWatcher()
+    sl = speaker_lock or SpeakerLock(threshold=config.speaker_lock_threshold)
+    plm = plugin_manager or PluginManager()
+    pr = phone_remote or PhoneRemoteServer(port=config.phone_remote_port)
+    mr = meeting_recorder or MeetingRecorder(second_brain=sb)
+    st = screen_time or ScreenTimeTracker()
+    wm = window_memory or WindowMemoryTracker()
     reg.routines = rm  # type: ignore[attr-defined]
 
     def _toggle_overlay(enabled: bool) -> str:
@@ -762,19 +898,39 @@ def build_default_registry(
     )
 
     # ---------- Phase 1: Timers, Reminders & Notes ----------
+    def _set_timer_tool(duration: str, label: str = "Timer", show_overlay: Optional[bool] = None) -> str:
+        secs = parse_duration_seconds(duration)
+        if not secs:
+            return f"Couldn't understand timer duration '{duration}'. Try something like '5 minutes' or '30 seconds'."
+        clean_label = (label or "Timer").strip() or "Timer"
+        use_overlay = show_overlay
+        if use_overlay is None:
+            if on_ask_timer_overlay is not None:
+                try:
+                    use_overlay = bool(on_ask_timer_overlay(clean_label, duration))
+                except Exception:
+                    use_overlay = False
+            else:
+                use_overlay = False
+        return pm.set_timer(duration, clean_label, show_overlay=bool(use_overlay))
+
     reg.register(
         ToolDefinition(
             name="set_timer",
-            description="Start a countdown timer (e.g. duration '5 minutes', '90 seconds', '1 hour 10 min').",
+            description="Start a persistent countdown timer (e.g. duration '5 minutes', '90 seconds', '1 hour 10 min'). Leave show_overlay omitted unless the user explicitly asked for or declined an overlay, so N.O.V.A. can ask them.",
             parameters={
                 "type": "object",
                 "properties": {
                     "duration": {"type": "string", "description": "Duration like '5 minutes' or '30 seconds'."},
                     "label": {"type": "string", "description": "Optional timer label."},
+                    "show_overlay": {
+                        "type": "boolean",
+                        "description": "Optional: True only if user explicitly asked for a digital overlay, False if they explicitly declined it.",
+                    },
                 },
                 "required": ["duration"],
             },
-            handler=lambda duration, label="Timer": pm.set_timer(duration, label),
+            handler=_set_timer_tool,
         )
     )
 
@@ -1323,7 +1479,7 @@ def build_default_registry(
     reg.register(
         ToolDefinition(
             name="toggle_overlay",
-            description="Show or hide the transparent full-screen Stark holographic HUD overlay.",
+            description="Show or hide the lightweight floating corner HUD overlay pills (N.O.V.A. badge, resource monitor, and active STOP pill).",
             parameters={
                 "type": "object",
                 "properties": {
@@ -1650,5 +1806,527 @@ def build_default_registry(
             handler=sb.status,
         )
     )
+
+    # ---------- Next-Gen Upgrade Pack (12 Features) ----------
+    # Pomodoro / Focus Mode & Stopwatch
+    reg.register(
+        ToolDefinition(
+            name="start_pomodoro",
+            description="Start a Pomodoro / Focus session with floating overlay (default 25m work / 5m break).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "work_minutes": {"type": "integer", "description": "Focus minutes (default 25)."},
+                    "break_minutes": {"type": "integer", "description": "Break minutes (default 5)."},
+                    "label": {"type": "string", "description": "Optional session label."},
+                    "show_overlay": {"type": "boolean", "description": "Show floating focus overlay (default True)."},
+                },
+            },
+            handler=lambda work_minutes=25, break_minutes=5, label="Focus", show_overlay=True: pm.start_pomodoro(
+                work_minutes, break_minutes, label, show_overlay
+            ),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="stop_pomodoro",
+            description="Stop the active Pomodoro / Focus session.",
+            parameters={"type": "object", "properties": {}},
+            handler=pm.stop_pomodoro,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="start_stopwatch",
+            description="Start a persistent floating digital stopwatch.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "description": "Optional label."},
+                    "show_overlay": {"type": "boolean", "description": "Show floating overlay (default True)."},
+                },
+            },
+            handler=lambda label="Stopwatch", show_overlay=True: pm.start_stopwatch(label, show_overlay),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="pause_stopwatch",
+            description="Pause the active stopwatch.",
+            parameters={"type": "object", "properties": {}},
+            handler=pm.pause_stopwatch,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="resume_stopwatch",
+            description="Resume the paused stopwatch.",
+            parameters={"type": "object", "properties": {}},
+            handler=pm.resume_stopwatch,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="stop_stopwatch",
+            description="Stop and clear the stopwatch.",
+            parameters={"type": "object", "properties": {}},
+            handler=pm.stop_stopwatch,
+        )
+    )
+
+    # GitHub Auto-Updater
+    reg.register(
+        ToolDefinition(
+            name="check_for_updates",
+            description="Check GitHub Releases for a newer version of N.O.V.A.",
+            parameters={"type": "object", "properties": {}},
+            handler=updater.check_for_updates,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="download_update",
+            description="Download the latest N.O.V.A. installer from GitHub Releases.",
+            parameters={"type": "object", "properties": {}},
+            handler=updater.download_latest_update,
+        )
+    )
+
+    # Speaker Verification (Voice Lock)
+    def _set_voice_lock_tool(enabled: bool) -> str:
+        if enabled and not sl.is_enrolled():
+            return "Enroll your voice first by saying 'enroll my voice'."
+        config.speaker_lock_enabled = bool(enabled)
+        config.save()
+        if on_voice_lock_changed:
+            on_voice_lock_changed(bool(enabled))
+        return "Voice lock enabled, sir." if enabled else "Voice lock disabled."
+
+    reg.register(
+        ToolDefinition(
+            name="enroll_my_voice",
+            description="Record a short sample of the user's voice to create an offline voiceprint lock.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "duration": {"type": "number", "description": "Recording seconds (default 4)."}
+                },
+            },
+            handler=lambda duration=4.0: sl.enroll_from_mic(duration=duration),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="set_voice_lock",
+            description="Enable or disable speaker verification voice lock.",
+            parameters={
+                "type": "object",
+                "properties": {"enabled": {"type": "boolean"}},
+                "required": ["enabled"],
+            },
+            handler=_set_voice_lock_tool,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="clear_voiceprint",
+            description="Delete the stored voiceprint and disable voice lock.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: (on_voice_lock_changed(False) if on_voice_lock_changed else None) or sl.clear(),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="voice_lock_status",
+            description="Check whether voice lock is enrolled and active.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: sl.status(enabled=config.speaker_lock_enabled),
+        )
+    )
+
+    # Clipboard History & AI Actions
+    reg.register(
+        ToolDefinition(
+            name="clipboard_history",
+            description="List recently copied clipboard entries.",
+            parameters={
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "description": "Number of items (default 6)."}},
+            },
+            handler=lambda limit=6: chm.list_history(limit),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="paste_from_history",
+            description="Restore or paste item N from clipboard history (1 = most recent).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer", "description": "1-based index."},
+                    "paste_now": {"type": "boolean", "description": "Press Ctrl+V immediately (default False)."},
+                },
+                "required": ["index"],
+            },
+            handler=lambda index, paste_now=False: chm.restore_item(index, paste_now=paste_now),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="clipboard_ai_action",
+            description="Run an AI action on clipboard text: summarize, fix_grammar, translate, explain, or bullet_points.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "Action name."},
+                    "target_language": {"type": "string", "description": "Language for translate (default English)."},
+                },
+                "required": ["action"],
+            },
+            handler=lambda action, target_language="English": clipboard.clipboard_ai_action(
+                action, llm_ask=llm_ask, target_language=target_language
+            ),
+        )
+    )
+
+    # Undo Last Action
+    reg.register(
+        ToolDefinition(
+            name="undo_last_action",
+            description="Undo the most recent reversible action (volume, mute, brightness, file move/create, Downloads organize).",
+            parameters={"type": "object", "properties": {}},
+            handler=undo.GLOBAL_UNDO.undo_last,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_undo_history",
+            description="List recent actions that can be undone.",
+            parameters={"type": "object", "properties": {}},
+            handler=undo.GLOBAL_UNDO.list_history,
+        )
+    )
+
+    # Game/App Auto-Triggers
+    reg.register(
+        ToolDefinition(
+            name="add_app_trigger",
+            description="Auto-run a N.O.V.A. command whenever a specific app or game launches or closes.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "process_name": {"type": "string", "description": "Process or app name (e.g. 'valorant', 'spotify.exe')."},
+                    "on_launch_cmd": {"type": "string", "description": "Command to run when app opens."},
+                    "on_close_cmd": {"type": "string", "description": "Optional command to run when app closes."},
+                    "name": {"type": "string", "description": "Friendly trigger name."},
+                },
+                "required": ["process_name"],
+            },
+            handler=atm.add_trigger,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_app_triggers",
+            description="List configured app launch/close auto-triggers.",
+            parameters={"type": "object", "properties": {}},
+            handler=atm.list_triggers,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="remove_app_trigger",
+            description="Remove an app auto-trigger by name or process.",
+            parameters={
+                "type": "object",
+                "properties": {"name_or_process": {"type": "string"}},
+                "required": ["name_or_process"],
+            },
+            handler=atm.remove_trigger,
+        )
+    )
+
+    # Live Toast Notification Reader
+    reg.register(
+        ToolDefinition(
+            name="read_notifications",
+            description="Read recent Windows toast notifications aloud.",
+            parameters={
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "description": "Max notifications (default 4)."}},
+            },
+            handler=lambda limit=4: notifications.read_notifications_now(limit),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="set_notification_reader",
+            description="Turn live background toast notification reading on or off.",
+            parameters={
+                "type": "object",
+                "properties": {"enabled": {"type": "boolean"}},
+                "required": ["enabled"],
+            },
+            handler=lambda enabled: (
+                setattr(config, "notification_reader_enabled", bool(enabled)),
+                config.save(),
+                nw.set_enabled(bool(enabled)),
+            )[2],
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="mute_notifications",
+            description="Mute spoken notifications for N minutes (0 to unmute).",
+            parameters={
+                "type": "object",
+                "properties": {"minutes": {"type": "integer", "description": "Minutes to mute (0 = unmute)."}},
+                "required": ["minutes"],
+            },
+            handler=lambda minutes: nw.unmute() if int(minutes) <= 0 else nw.mute_for(minutes),
+        )
+    )
+
+    # Smart Downloads Organizer & Disk Cleanup
+    reg.register(
+        ToolDefinition(
+            name="preview_organize_downloads",
+            description="Preview how files in Downloads would be organized by category without moving anything.",
+            parameters={"type": "object", "properties": {}},
+            handler=downloads_cleaner.preview_organize_downloads,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="organize_downloads",
+            description="Sort top-level files in Downloads into Images, Documents, Videos, Audio, Installers, Archives, Code, Other (undoable).",
+            parameters={"type": "object", "properties": {}},
+            handler=downloads_cleaner.organize_downloads,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="preview_temp_cleanup",
+            description="Preview how many old temp files and MB can be safely cleaned.",
+            parameters={"type": "object", "properties": {}},
+            handler=downloads_cleaner.preview_temp_cleanup,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="clean_temp_files",
+            description="Clean old temporary files (>24h) in %TEMP% to free disk space (asks confirmation first).",
+            parameters={"type": "object", "properties": {}},
+            handler=downloads_cleaner.clean_temp_files,
+            requires_confirmation=lambda _args, cfg: f"Shall I clean old temporary files, {cfg.user_title}?",
+        )
+    )
+
+    # Two-Way Email & Calendar
+    reg.register(
+        ToolDefinition(
+            name="draft_email",
+            description="Save an email draft locally (and to Gmail Drafts if configured).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "body": {"type": "string"},
+                },
+                "required": ["to", "subject", "body"],
+            },
+            handler=lambda to, subject, body: google_workspace.draft_email(to, subject, body, config=config),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="send_email",
+            description="Send an email via Gmail SMTP (ALWAYS asks user voice confirmation before sending).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "body": {"type": "string"},
+                },
+                "required": ["to", "subject", "body"],
+            },
+            handler=lambda to, subject, body: google_workspace.send_email(config, to, subject, body),
+            requires_confirmation=lambda args, cfg: f"Shall I send that email to {args.get('to', 'recipient')}, {cfg.user_title}?",
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="add_calendar_event",
+            description="Create a calendar event (stored locally + exported as .ics and shown in upcoming events).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "when": {"type": "string", "description": "e.g. 'at 5 pm', 'in 2 hours', or '2027-01-05 14:30'."},
+                    "duration_minutes": {"type": "integer", "description": "Duration in minutes (default 60)."},
+                    "description": {"type": "string"},
+                },
+                "required": ["title", "when"],
+            },
+            handler=google_workspace.add_calendar_event,
+        )
+    )
+
+    # Browser Tab Control
+    reg.register(
+        ToolDefinition(
+            name="reopen_closed_tab",
+            description="Reopen the last closed browser tab (Ctrl+Shift+T).",
+            parameters={"type": "object", "properties": {}},
+            handler=browser_tabs.reopen_closed_tab,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_browser_tabs",
+            description="List open tab titles across running browsers.",
+            parameters={"type": "object", "properties": {}},
+            handler=browser_tabs.list_browser_tabs,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="find_browser_tab",
+            description="Find and switch to an open browser tab by title keyword.",
+            parameters={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+            handler=browser_tabs.find_browser_tab,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="summarize_current_page",
+            description="Read the URL of the active browser tab and summarize the webpage.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: browser_tabs.summarize_current_page(llm_ask=llm_ask),
+        )
+    )
+
+    # Drop-In Plugins
+    reg.register(
+        ToolDefinition(
+            name="list_plugins",
+            description="List custom drop-in Python plugins loaded from %LOCALAPPDATA%\\Jarvis\\plugins.",
+            parameters={"type": "object", "properties": {}},
+            handler=plm.summary,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="reload_plugins",
+            description="Reload all drop-in Python plugins from %LOCALAPPDATA%\\Jarvis\\plugins.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: f"Reloaded {plm.load_into(reg)} plugin(s). {plm.summary()}",
+        )
+    )
+
+    # ---------- v1.1 Companion Pack: Now Playing, Phone Remote, Meetings, Screen Time, Window Memory ----------
+    reg.register(
+        ToolDefinition(
+            name="now_playing",
+            description="Report the currently playing song or video from Windows media controls.",
+            parameters={"type": "object", "properties": {}},
+            handler=now_playing.get_now_playing,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="start_phone_remote",
+            description="Start the PIN-protected local Wi-Fi web remote for phone control.",
+            parameters={"type": "object", "properties": {}},
+            handler=pr.start,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="stop_phone_remote",
+            description="Stop the local Wi-Fi phone remote server.",
+            parameters={"type": "object", "properties": {}},
+            handler=pr.stop,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="phone_remote_status",
+            description="Show the local phone remote URL and PIN status.",
+            parameters={"type": "object", "properties": {}},
+            handler=pr.status,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="start_meeting_notes",
+            description="Start recording meeting/lecture audio for offline Whisper transcription and summary.",
+            parameters={
+                "type": "object",
+                "properties": {"title": {"type": "string", "description": "Optional meeting title."}},
+            },
+            handler=lambda title="meeting": mr.start(title),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="stop_meeting_notes",
+            description="Stop recording meeting audio, transcribe with Whisper, save to Second Brain, and summarize.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: mr.stop_and_summarize(llm_ask=llm_ask),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="screen_time_summary",
+            description="Show top used apps today or over the last N days (100% local SQLite tracking).",
+            parameters={
+                "type": "object",
+                "properties": {"days": {"type": "integer", "description": "Number of days (default 1)."}},
+            },
+            handler=lambda days=1: st.summary(days),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="app_usage",
+            description="Check how long a specific app or game was used today or over the last N days.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "days": {"type": "integer", "description": "Number of days (default 1)."},
+                },
+                "required": ["query"],
+            },
+            handler=lambda query, days=1: st.app_usage(query, days),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="search_window_memory",
+            description="Search the opt-in local log of recently viewed window titles.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Keyword to search (optional)."},
+                    "limit": {"type": "integer", "description": "Max results (default 5)."},
+                },
+            },
+            handler=lambda query="", limit=5: wm.search(query, limit),
+        )
+    )
+
+    # Auto-load user drop-in plugins on registry build
+    try:
+        plm.load_into(reg)
+    except Exception:
+        pass
 
     return reg

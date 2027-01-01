@@ -12,6 +12,7 @@ import psutil
 from PIL import ImageGrab
 
 from jarvis.config import SCREENSHOT_DIR
+from jarvis.tools.undo import record_undo
 
 # Virtual key codes for Windows media & shell keys
 VK_MEDIA_NEXT_TRACK = 0xB0
@@ -69,13 +70,16 @@ def get_volume() -> str:
     return f"Volume is at {info['level']}%{mute_note}."
 
 
-def set_volume(level: int) -> str:
+def set_volume(level: int, _record_undo: bool = True) -> str:
     clamped = max(0, min(100, int(level)))
     try:
         endpoint = _get_volume_endpoint()
+        prev = int(round(endpoint.GetMasterVolumeLevelScalar() * 100))
         endpoint.SetMasterVolumeLevelScalar(clamped / 100.0, None)
         if clamped > 0 and endpoint.GetMute():
             endpoint.SetMute(0, None)
+        if _record_undo and prev != clamped:
+            record_undo(f"set volume to {clamped}%", lambda p=prev: set_volume(p, _record_undo=False))
         return f"Volume set to {clamped}%."
     except Exception as exc:
         return f"Couldn't set volume: {exc}"
@@ -94,10 +98,13 @@ def adjust_volume(delta: int) -> str:
     return set_volume(new_level)
 
 
-def set_mute(muted: bool) -> str:
+def set_mute(muted: bool, _record_undo: bool = True) -> str:
     try:
         endpoint = _get_volume_endpoint()
+        prev = bool(endpoint.GetMute())
         endpoint.SetMute(1 if muted else 0, None)
+        if _record_undo and prev != bool(muted):
+            record_undo("mute audio" if muted else "unmute audio", lambda p=prev: set_mute(p, _record_undo=False))
         return "Audio muted." if muted else "Audio unmuted."
     except Exception:
         _tap_key(VK_VOLUME_MUTE)
@@ -146,12 +153,18 @@ def get_brightness() -> str:
     return f"Screen brightness is at {val}%."
 
 
-def set_brightness(level: int) -> str:
+def set_brightness(level: int, _record_undo: bool = True) -> str:
     clamped = max(0, min(100, int(level)))
     try:
         import screen_brightness_control as sbc
 
+        prev = get_brightness_value()
         sbc.set_brightness(clamped)
+        if _record_undo and prev is not None and prev != clamped:
+            record_undo(
+                f"set brightness to {clamped}%",
+                lambda p=prev: set_brightness(p, _record_undo=False),
+            )
         return f"Screen brightness set to {clamped}%."
     except Exception as exc:
         return f"Couldn't change screen brightness on this display ({exc})."

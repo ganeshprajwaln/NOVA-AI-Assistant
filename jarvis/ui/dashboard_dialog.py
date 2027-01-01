@@ -35,6 +35,12 @@ class DashboardDialog(QDialog):
         shortcuts: ShortcutManager,
         on_run_command: Callable[[str], None],
         parent: QWidget | None = None,
+        app_triggers=None,
+        clipboard_history=None,
+        speaker_lock=None,
+        phone_remote=None,
+        screen_time=None,
+        plugin_manager=None,
     ) -> None:
         super().__init__(parent)
         self.routines = routines
@@ -43,9 +49,15 @@ class DashboardDialog(QDialog):
         self.memories = memories
         self.shortcuts = shortcuts
         self.on_run_command = on_run_command
+        self.app_triggers = app_triggers
+        self.clipboard_history = clipboard_history
+        self.speaker_lock = speaker_lock
+        self.phone_remote = phone_remote
+        self.screen_time = screen_time
+        self.plugin_manager = plugin_manager
 
         self.setWindowTitle("N.O.V.A. — Command Center")
-        self.resize(680, 500)
+        self.resize(780, 540)
         self.setStyleSheet(
             """
             QDialog { background-color: #050d1a; color: #e0faff; }
@@ -72,8 +84,12 @@ class DashboardDialog(QDialog):
         tabs = QTabWidget()
         tabs.addTab(self._build_routines_tab(), "ROUTINES")
         tabs.addTab(self._build_automations_tab(), "AUTOMATIONS")
+        tabs.addTab(self._build_timers_tab(), "TIMERS && FOCUS")
+        tabs.addTab(self._build_triggers_tab(), "TRIGGERS")
+        tabs.addTab(self._build_clipboard_tab(), "CLIPBOARD")
         tabs.addTab(self._build_notes_memory_tab(), "NOTES && MEMORY")
         tabs.addTab(self._build_shortcuts_tab(), "SHORTCUTS")
+        tabs.addTab(self._build_system_plugins_tab(), "SYSTEM")
         root.addWidget(tabs)
 
         close_row = QHBoxLayout()
@@ -343,3 +359,213 @@ class DashboardDialog(QDialog):
             name = item.text().split(" -> ", 1)[0]
             self.shortcuts.delete(name)
             self._refresh_shortcuts()
+
+    # ---------- Timers, Focus & Stopwatch ----------
+
+    def _build_timers_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.t_list = QListWidget()
+        lay.addWidget(self.t_list, 1)
+
+        row1 = QHBoxLayout()
+        pomo_start = QPushButton("START FOCUS (25/5)")
+        pomo_start.setObjectName("Primary")
+        pomo_start.clicked.connect(lambda: (self.productivity.start_pomodoro(25, 5, "Focus", True), self._refresh_timers_tab()))
+        pomo_stop = QPushButton("STOP FOCUS")
+        pomo_stop.setObjectName("Danger")
+        pomo_stop.clicked.connect(lambda: (self.productivity.stop_pomodoro(), self._refresh_timers_tab()))
+        sw_start = QPushButton("START STOPWATCH")
+        sw_start.clicked.connect(lambda: (self.productivity.start_stopwatch("Stopwatch", True), self._refresh_timers_tab()))
+        sw_stop = QPushButton("STOP STOPWATCH")
+        sw_stop.clicked.connect(lambda: (self.productivity.stop_stopwatch(), self._refresh_timers_tab()))
+        for b in (pomo_start, pomo_stop, sw_start, sw_stop):
+            row1.addWidget(b)
+        lay.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        self.t_dur = QLineEdit()
+        self.t_dur.setPlaceholderText("Duration (e.g. 5 minutes)")
+        self.t_lbl = QLineEdit()
+        self.t_lbl.setPlaceholderText("Label (optional)")
+        add_btn = QPushButton("ADD + OVERLAY")
+        add_btn.setObjectName("Primary")
+        add_btn.clicked.connect(self._add_timer_from_hub)
+        clr_btn = QPushButton("CANCEL ALL")
+        clr_btn.setObjectName("Danger")
+        clr_btn.clicked.connect(lambda: (self.productivity.cancel_timer("all"), self._refresh_timers_tab()))
+        row2.addWidget(self.t_dur, 1)
+        row2.addWidget(self.t_lbl, 1)
+        row2.addWidget(add_btn)
+        row2.addWidget(clr_btn)
+        lay.addLayout(row2)
+        self._refresh_timers_tab()
+        return w
+
+    def _refresh_timers_tab(self) -> None:
+        self.t_list.clear()
+        pomo = self.productivity.get_pomodoro_state()
+        if pomo:
+            self.t_list.addItem(f"[FOCUS] {pomo.get('phase', 'focus').upper()} — cycles done: {pomo.get('cycles_done', 0)}")
+        sw = self.productivity.get_stopwatch_state()
+        if sw:
+            self.t_list.addItem(f"[STOPWATCH] {sw.get('label', 'Stopwatch')} — {int(sw.get('elapsed', 0))}s ({'running' if sw.get('running') else 'paused'})")
+        for t in self.productivity.active_timers():
+            ov = "overlay" if t.get("show_overlay") else "bg"
+            self.t_list.addItem(f"[TIMER] {t['label']} — {int(t['remaining'])}s left ({ov}, id {t['id']})")
+        if self.t_list.count() == 0:
+            self.t_list.addItem("No active timers, focus sessions, or stopwatch.")
+
+    def _add_timer_from_hub(self) -> None:
+        dur = self.t_dur.text().strip()
+        if not dur:
+            return
+        lbl = self.t_lbl.text().strip() or "Timer"
+        self.productivity.set_timer(dur, lbl, show_overlay=True)
+        self.t_dur.clear()
+        self.t_lbl.clear()
+        self._refresh_timers_tab()
+
+    # ---------- App Auto-Triggers ----------
+
+    def _build_triggers_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.tr_list = QListWidget()
+        lay.addWidget(self.tr_list, 1)
+        row = QHBoxLayout()
+        self.tr_proc = QLineEdit()
+        self.tr_proc.setPlaceholderText("Process (e.g. valorant)")
+        self.tr_open = QLineEdit()
+        self.tr_open.setPlaceholderText("On open command")
+        self.tr_close = QLineEdit()
+        self.tr_close.setPlaceholderText("On close command (optional)")
+        add_btn = QPushButton("SAVE")
+        add_btn.setObjectName("Primary")
+        add_btn.clicked.connect(self._save_trigger_hub)
+        del_btn = QPushButton("DELETE")
+        del_btn.setObjectName("Danger")
+        del_btn.clicked.connect(self._del_trigger_hub)
+        row.addWidget(self.tr_proc, 1)
+        row.addWidget(self.tr_open, 1)
+        row.addWidget(self.tr_close, 1)
+        row.addWidget(add_btn)
+        row.addWidget(del_btn)
+        lay.addLayout(row)
+        self._refresh_triggers_tab()
+        return w
+
+    def _refresh_triggers_tab(self) -> None:
+        self.tr_list.clear()
+        if not self.app_triggers:
+            self.tr_list.addItem("Triggers unavailable.")
+            return
+        for r in self.app_triggers.rules_snapshot():
+            self.tr_list.addItem(f"{r['name']} ({r['process_name']}) | open: {r.get('on_launch_cmd', '')} | close: {r.get('on_close_cmd', '')}")
+
+    def _save_trigger_hub(self) -> None:
+        if self.app_triggers and self.tr_proc.text().strip():
+            self.app_triggers.add_trigger(
+                self.tr_proc.text().strip(),
+                self.tr_open.text().strip(),
+                self.tr_close.text().strip(),
+            )
+            self.tr_proc.clear()
+            self.tr_open.clear()
+            self.tr_close.clear()
+            self._refresh_triggers_tab()
+
+    def _del_trigger_hub(self) -> None:
+        item = self.tr_list.currentItem()
+        if self.app_triggers and item and " (" in item.text():
+            name = item.text().split(" (", 1)[0].strip()
+            self.app_triggers.remove_trigger(name)
+            self._refresh_triggers_tab()
+
+    # ---------- Clipboard History & Undo ----------
+
+    def _build_clipboard_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.cb_list = QListWidget()
+        lay.addWidget(self.cb_list, 1)
+        row = QHBoxLayout()
+        restore_btn = QPushButton("RESTORE SELECTED")
+        restore_btn.setObjectName("Primary")
+        restore_btn.clicked.connect(self._restore_clip_hub)
+        sum_btn = QPushButton("SUMMARIZE LATEST")
+        sum_btn.clicked.connect(lambda: self.on_run_command("summarize clipboard"))
+        undo_btn = QPushButton("UNDO LAST ACTION")
+        undo_btn.clicked.connect(lambda: self.on_run_command("undo that"))
+        clr_btn = QPushButton("CLEAR")
+        clr_btn.setObjectName("Danger")
+        clr_btn.clicked.connect(lambda: (self.clipboard_history.clear() if self.clipboard_history else None, self._refresh_clipboard_tab()))
+        for b in (restore_btn, sum_btn, undo_btn, clr_btn):
+            row.addWidget(b)
+        lay.addLayout(row)
+        self._refresh_clipboard_tab()
+        return w
+
+    def _refresh_clipboard_tab(self) -> None:
+        self.cb_list.clear()
+        if not self.clipboard_history:
+            return
+        for idx, row in enumerate(self.clipboard_history.items(25), 1):
+            snip = " ".join(row.get("text", "").split())[:90]
+            self.cb_list.addItem(f"#{idx} [{row.get('time', '')}] {snip}")
+
+    def _restore_clip_hub(self) -> None:
+        row_idx = self.cb_list.currentRow()
+        if self.clipboard_history and row_idx >= 0:
+            self.clipboard_history.restore_item(row_idx + 1, paste_now=False)
+
+    # ---------- System Companions & Plugins ----------
+
+    def _build_system_plugins_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.sys_info = QPlainTextEdit()
+        self.sys_info.setReadOnly(True)
+        lay.addWidget(self.sys_info, 1)
+
+        row1 = QHBoxLayout()
+        b_vl_en = QPushButton("ENROLL VOICE LOCK")
+        b_vl_en.clicked.connect(lambda: self.on_run_command("enroll my voice"))
+        b_vl_cl = QPushButton("CLEAR VOICEPRINT")
+        b_vl_cl.setObjectName("Danger")
+        b_vl_cl.clicked.connect(lambda: (self.speaker_lock.clear() if self.speaker_lock else None, self._refresh_sys_tab()))
+        b_pr_on = QPushButton("START PHONE REMOTE")
+        b_pr_on.setObjectName("Primary")
+        b_pr_on.clicked.connect(lambda: (self.phone_remote.start() if self.phone_remote else None, self._refresh_sys_tab()))
+        b_pr_off = QPushButton("STOP PHONE REMOTE")
+        b_pr_off.clicked.connect(lambda: (self.phone_remote.stop() if self.phone_remote else None, self._refresh_sys_tab()))
+        for b in (b_vl_en, b_vl_cl, b_pr_on, b_pr_off):
+            row1.addWidget(b)
+        lay.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        b_dl = QPushButton("ORGANIZE DOWNLOADS")
+        b_dl.clicked.connect(lambda: self.on_run_command("organize downloads"))
+        b_pl = QPushButton("RELOAD PLUGINS")
+        b_pl.clicked.connect(lambda: (self.on_run_command("reload plugins"), self._refresh_sys_tab()))
+        b_upd = QPushButton("CHECK UPDATES")
+        b_upd.clicked.connect(lambda: self.on_run_command("check for updates"))
+        b_ref = QPushButton("REFRESH")
+        b_ref.clicked.connect(self._refresh_sys_tab)
+        for b in (b_dl, b_pl, b_upd, b_ref):
+            row2.addWidget(b)
+        lay.addLayout(row2)
+        self._refresh_sys_tab()
+        return w
+
+    def _refresh_sys_tab(self) -> None:
+        lines = []
+        if self.speaker_lock:
+            lines.append("Voice Lock: " + self.speaker_lock.status())
+        if self.phone_remote:
+            lines.append("Phone Remote: " + self.phone_remote.status())
+        if self.screen_time:
+            lines.append("Screen Time: " + self.screen_time.summary(1))
+        if self.plugin_manager:
+            lines.append("Plugins: " + self.plugin_manager.summary())
+        self.sys_info.setPlainText("\n\n".join(lines) or "All systems operational.")

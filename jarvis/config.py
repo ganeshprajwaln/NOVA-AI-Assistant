@@ -128,6 +128,19 @@ class JarvisConfig:
     gmail_app_password: str = ""
     calendar_ics_url: str = ""
 
+    # Next-Gen Features
+    subtitle_overlay_enabled: bool = True
+    speaker_lock_enabled: bool = False
+    speaker_lock_threshold: float = 0.72
+    clipboard_history_enabled: bool = True
+    app_triggers_enabled: bool = True
+    notification_reader_enabled: bool = False
+    auto_check_updates: bool = True
+    auto_duck_audio: bool = False
+    screen_time_enabled: bool = True
+    window_memory_enabled: bool = False
+    phone_remote_port: int = 8765
+
     # Safety
     confirm_destructive_actions: bool = True
     confirm_by_voice: bool = True

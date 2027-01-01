@@ -38,7 +38,7 @@ class SettingsDialog(QDialog):
         self._voices = list_system_voices()
         self.setWindowTitle("NOVA Settings")
         self.setModal(True)
-        self.resize(520, 460)
+        self.resize(540, 580)
         self.setStyleSheet(
             """
             QDialog {
@@ -369,6 +369,42 @@ class SettingsDialog(QDialog):
         self.proactive_check.setChecked(self.config.proactive_alerts_enabled)
         form.addRow("", self.proactive_check)
 
+        self.subtitle_check = QCheckBox("Show auto-fading subtitle pill on HUD overlay")
+        self.subtitle_check.setChecked(self.config.subtitle_overlay_enabled)
+        form.addRow("", self.subtitle_check)
+
+        self.clip_hist_check = QCheckBox("Remember clipboard history for AI actions & quick paste")
+        self.clip_hist_check.setChecked(self.config.clipboard_history_enabled)
+        form.addRow("", self.clip_hist_check)
+
+        self.triggers_check = QCheckBox("Enable automatic app/game launch & close triggers")
+        self.triggers_check.setChecked(self.config.app_triggers_enabled)
+        form.addRow("", self.triggers_check)
+
+        self.notif_reader_check = QCheckBox("Read new Windows toast notifications aloud")
+        self.notif_reader_check.setChecked(self.config.notification_reader_enabled)
+        form.addRow("", self.notif_reader_check)
+
+        self.voice_lock_check = QCheckBox("Voice lock (only wake for your enrolled voiceprint)")
+        self.voice_lock_check.setChecked(self.config.speaker_lock_enabled)
+        form.addRow("", self.voice_lock_check)
+
+        self.auto_update_check = QCheckBox("Check GitHub Releases for updates on startup")
+        self.auto_update_check.setChecked(self.config.auto_check_updates)
+        form.addRow("", self.auto_update_check)
+
+        self.duck_check = QCheckBox("Auto-duck background media volume while N.O.V.A. speaks")
+        self.duck_check.setChecked(self.config.auto_duck_audio)
+        form.addRow("", self.duck_check)
+
+        self.screentime_check = QCheckBox("Track local screen-time & app usage (100% private SQLite)")
+        self.screentime_check.setChecked(self.config.screen_time_enabled)
+        form.addRow("", self.screentime_check)
+
+        self.winmem_check = QCheckBox("Log recent window titles locally (skips private/password apps)")
+        self.winmem_check.setChecked(self.config.window_memory_enabled)
+        form.addRow("", self.winmem_check)
+
         return w
 
     def _test_gemini_key(self) -> None:
@@ -533,5 +569,14 @@ class SettingsDialog(QDialog):
         set_startup_enabled(self.config.launch_on_windows_startup)
         self.config.show_notifications = self.notify_check.isChecked()
         self.config.proactive_alerts_enabled = self.proactive_check.isChecked()
+        self.config.subtitle_overlay_enabled = self.subtitle_check.isChecked()
+        self.config.clipboard_history_enabled = self.clip_hist_check.isChecked()
+        self.config.app_triggers_enabled = self.triggers_check.isChecked()
+        self.config.notification_reader_enabled = self.notif_reader_check.isChecked()
+        self.config.speaker_lock_enabled = self.voice_lock_check.isChecked()
+        self.config.auto_check_updates = self.auto_update_check.isChecked()
+        self.config.auto_duck_audio = self.duck_check.isChecked()
+        self.config.screen_time_enabled = self.screentime_check.isChecked()
+        self.config.window_memory_enabled = self.winmem_check.isChecked()
         self.config.save()
         self.accept()

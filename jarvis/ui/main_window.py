@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis.config import APP_DIR, JarvisConfig
+from jarvis.core import updater
 from jarvis.core.agent import JarvisAgent
+from jarvis.core.phone_remote import PhoneRemoteServer
 from jarvis.core.gemini_client import resolve_gemini_key
 from jarvis.core.hotkeys import GlobalHotkeyListener
 from jarvis.core.live_voice import BargeInMonitor
@@ -33,14 +35,22 @@ from jarvis.core.ollama_client import OllamaClient
 from jarvis.core.proactive import ProactiveMonitor
 from jarvis.core.ptt import PushToTalkListener
 from jarvis.state import AssistantState
+from jarvis.tools.app_triggers import AppTriggerManager
 from jarvis.tools.automations import AutomationManager
+from jarvis.tools.clipboard import ClipboardHistoryManager
 from jarvis.tools.jarvis_extras import MemoryManager
+from jarvis.tools.meeting_notes import MeetingRecorder
+from jarvis.tools.notifications import NotificationWatcher
+from jarvis.tools.now_playing import AudioDucker
+from jarvis.tools.plugin_loader import PluginManager
 from jarvis.tools.productivity import ProductivityManager
 from jarvis.tools.routines import RoutineManager
+from jarvis.tools.screen_time import ScreenTimeTracker
 from jarvis.tools.screen_watch import ScreenWatcher
 from jarvis.tools.second_brain import SecondBrain
 from jarvis.tools.shortcuts import ShortcutManager
 from jarvis.tools.system_ctrl import get_system_status_data
+from jarvis.tools.window_memory import WindowMemoryTracker
 from jarvis.ui.confirm_dialog import ConfirmActionDialog
 from jarvis.ui.dashboard_dialog import DashboardDialog
 from jarvis.ui.hud_overlay import StarkHudOverlay
@@ -48,7 +58,9 @@ from jarvis.ui.mini_orb import MiniOrbOverlay
 from jarvis.ui.orb import ArcOrbWidget
 from jarvis.ui.settings_dialog import SettingsDialog
 from jarvis.ui.telemetry import TelemetryPanel
+from jarvis.ui.timer_overlay import TimerOverlay
 from jarvis.voice.chimes import play_alert_chime, play_wake_chime
+from jarvis.voice.speaker_lock import SpeakerLock
 from jarvis.voice.stt import SpeechToText
 from jarvis.voice.tts import TextToSpeech
 from jarvis.voice.wake_word import WakeWordListener
@@ -158,6 +170,8 @@ class JarvisMainWindow(QMainWindow):
     message_added = Signal(str, str)
     ollama_health_signal = Signal(bool, str)
     confirm_request = Signal(str, str, object)
+    timer_overlay_prompt = Signal(str, str, object)
+    timers_changed = Signal()
     hotkey_triggered = Signal()
     wake_triggered = Signal()
     busy_changed = Signal(bool)
@@ -188,7 +202,7 @@ class JarvisMainWindow(QMainWindow):
         self.resize(1220, 740)
         self.setMinimumSize(1020, 640)
 
-        # Mini floating orb overlay + full-screen click-through Stark HUD overlay
+        # Mini floating orb overlay + lightweight corner HUD overlay pills
         self.mini_orb = MiniOrbOverlay()
         self.mini_orb.restore_requested.connect(self._restore_from_mini)
         self.mini_orb.talk_requested.connect(self.trigger_voice_command)
@@ -203,7 +217,38 @@ class JarvisMainWindow(QMainWindow):
         )
         self.stt = SpeechToText(config=self.config)
         self.productivity = ProductivityManager(
-            on_alert=lambda kind, msg: self.alert_triggered.emit(kind, msg)
+            on_alert=lambda kind, msg: self.alert_triggered.emit(kind, msg),
+            on_timers_changed=lambda: self.timers_changed.emit(),
+            defer_start=True,
+        )
+        self.timer_overlay = TimerOverlay(self.productivity)
+        self.timer_overlay.hide_timer_requested.connect(
+            lambda tid: self.productivity.set_timer_overlay(tid, False)
+        )
+        self.timer_overlay.cancel_timer_requested.connect(
+            lambda tid: self.productivity.cancel_timer(tid)
+        )
+        self.clipboard_history = ClipboardHistoryManager()
+        self.app_triggers = AppTriggerManager(
+            on_trigger=lambda label, cmd: self.automation_triggered.emit(label, cmd)
+        )
+        self.app_triggers.enabled = bool(self.config.app_triggers_enabled)
+        self.notification_watcher = NotificationWatcher(
+            on_notification=lambda msg: self.alert_triggered.emit("notification", msg)
+        )
+        self.notification_watcher.enabled = bool(self.config.notification_reader_enabled)
+        self.speaker_lock = SpeakerLock(threshold=self.config.speaker_lock_threshold)
+        self.plugin_manager = PluginManager()
+        self.audio_ducker = AudioDucker()
+        self.audio_ducker.enabled = bool(self.config.auto_duck_audio)
+        self.screen_time = ScreenTimeTracker()
+        self.screen_time.enabled = bool(self.config.screen_time_enabled)
+        self.window_memory = WindowMemoryTracker()
+        self.window_memory.enabled = bool(self.config.window_memory_enabled)
+        self.phone_remote = PhoneRemoteServer(
+            on_command=lambda txt: self.automation_triggered.emit("Phone Remote", txt),
+            get_status=self._remote_status_snapshot,
+            port=self.config.phone_remote_port,
         )
         self.routines = RoutineManager()
         self.memories = MemoryManager()
@@ -216,6 +261,7 @@ class JarvisMainWindow(QMainWindow):
             on_alert=lambda msg: self.alert_triggered.emit("screen watch", msg),
         )
         self.second_brain = SecondBrain()
+        self.meeting_recorder = MeetingRecorder(stt=self.stt, second_brain=self.second_brain)
         self.proactive = ProactiveMonitor(
             config=self.config,
             on_alert=lambda msg: self.alert_triggered.emit("system alert", msg),
@@ -230,6 +276,17 @@ class JarvisMainWindow(QMainWindow):
             on_status=lambda s: self.state_changed.emit(s),
             on_progress=lambda msg: self.status_note.emit(msg),
             on_overlay_toggle=lambda on: self.overlay_toggle_requested.emit(on),
+            on_ask_timer_overlay=self._ask_timer_overlay_from_worker,
+            clipboard_history=self.clipboard_history,
+            app_triggers=self.app_triggers,
+            notification_watcher=self.notification_watcher,
+            speaker_lock=self.speaker_lock,
+            plugin_manager=self.plugin_manager,
+            on_voice_lock_changed=lambda en: self.wake_listener.set_speaker_lock(en),
+            phone_remote=self.phone_remote,
+            meeting_recorder=self.meeting_recorder,
+            screen_time=self.screen_time,
+            window_memory=self.window_memory,
             productivity=self.productivity,
             routines=self.routines,
             memories=self.memories,
@@ -250,6 +307,8 @@ class JarvisMainWindow(QMainWindow):
             on_wake=lambda: self.wake_triggered.emit(),
             on_status=lambda msg: self.status_note.emit(msg),
             on_level=lambda lv: self.level_changed.emit(lv),
+            speaker_lock=self.speaker_lock,
+            speaker_lock_enabled=self.config.speaker_lock_enabled,
         )
         self.hotkey_listener = GlobalHotkeyListener(
             hotkey=self.config.global_hotkey,
@@ -263,6 +322,8 @@ class JarvisMainWindow(QMainWindow):
         self.message_added.connect(self._append_bubble)
         self.ollama_health_signal.connect(self._update_ollama_badge)
         self.confirm_request.connect(self._show_confirm_dialog)
+        self.timer_overlay_prompt.connect(self._show_timer_overlay_dialog)
+        self.timers_changed.connect(self.timer_overlay.refresh)
         self.hotkey_triggered.connect(self._on_hotkey)
         self.wake_triggered.connect(self._on_wake)
         self.busy_changed.connect(self._set_busy)
@@ -276,6 +337,8 @@ class JarvisMainWindow(QMainWindow):
 
         self._build_ui()
         self._build_tray()
+        self.productivity.start()
+        self.timer_overlay.refresh()
 
         wake_label = self.config.wake_word_phrase.title()
         self._append_bubble(
@@ -319,6 +382,26 @@ class JarvisMainWindow(QMainWindow):
 
         threading.Thread(target=_warmup, daemon=True).start()
         self.proactive.start()
+        if self.config.clipboard_history_enabled:
+            self.clipboard_history.start()
+        if self.config.app_triggers_enabled:
+            self.app_triggers.start()
+        if self.config.notification_reader_enabled:
+            self.notification_watcher.start()
+        if self.config.screen_time_enabled:
+            self.screen_time.start()
+        if self.config.window_memory_enabled:
+            self.window_memory.start()
+        if self.config.auto_check_updates:
+            def _check_upd() -> None:
+                info = updater.fetch_latest_release(timeout=6.0)
+                if info and info.get("is_newer"):
+                    self.alert_triggered.emit(
+                        "update",
+                        f"Update {info['tag']} is available. Say 'download update' to grab it.",
+                    )
+
+            threading.Thread(target=_check_upd, daemon=True).start()
 
         # Start hotkey, hold-to-talk PTT & wake word
         self._start_hotkey()
@@ -858,11 +941,19 @@ class JarvisMainWindow(QMainWindow):
         self._health_timer.stop()
         self.mini_orb.hide()
         self.hud_overlay.hide_overlay()
+        self.timer_overlay.shutdown()
         self.hotkey_listener.stop()
         self.ptt_listener.stop()
         self.wake_listener.stop()
         self.productivity.stop()
         self.automations.stop()
+        self.clipboard_history.stop()
+        self.app_triggers.stop()
+        self.notification_watcher.stop()
+        self.screen_time.stop()
+        self.window_memory.stop()
+        self.phone_remote.stop()
+        self.audio_ducker.restore()
         self.proactive.stop()
         self.barge_in.stop()
         self.screen_watcher.stop_watching()
@@ -973,7 +1064,7 @@ class JarvisMainWindow(QMainWindow):
             row.addWidget(bubble)
             row.addStretch()
 
-        if role in ("user", "assistant"):
+        if role in ("user", "assistant") and self.config.subtitle_overlay_enabled:
             self.hud_overlay.show_subtitle(text, seconds=6.5 if role == "assistant" else 4.0)
         insert_idx = max(0, self.chat_layout.count() - 1)
         self.chat_layout.insertLayout(insert_idx, row)
@@ -1222,6 +1313,7 @@ class JarvisMainWindow(QMainWindow):
 
     def _on_tts_start(self) -> None:
         self.wake_listener.pause()
+        self.audio_ducker.duck()
         self.state_changed.emit(AssistantState.SPEAKING.value)
         self.status_note.emit("Transmitting response..." if not self._live_mode else "Speaking (interrupt anytime)...")
         if self._live_mode:
@@ -1229,11 +1321,23 @@ class JarvisMainWindow(QMainWindow):
 
     def _on_tts_done(self) -> None:
         self.barge_in.stop()
+        self.audio_ducker.restore()
         if self._pending_follow_up and not self._busy and (self._live_mode or self.config.follow_up_enabled):
             self._pending_follow_up = False
             self.follow_up_ready.emit()
             return
         self._resume_idle_state()
+
+    def _remote_status_snapshot(self) -> Dict[str, object]:
+        try:
+            st = get_system_status_data()
+            return {
+                "cpu": int(st.get("cpu_percent") or 0),
+                "ram": int(st.get("ram_percent") or 0),
+                "timers": len(self.productivity.active_timers()),
+            }
+        except Exception:
+            return {"cpu": 0, "ram": 0, "timers": 0}
 
     def _resume_idle_state(self) -> None:
         wake_label = self.config.wake_word_phrase.title()
@@ -1288,6 +1392,39 @@ class JarvisMainWindow(QMainWindow):
         data["approved"] = approved
         data["event"].set()
 
+    def _ask_timer_overlay_from_worker(self, label: str, duration: str) -> bool:
+        holder = {"event": threading.Event(), "approved": False}
+        self.timer_overlay_prompt.emit(label, duration, holder)
+        holder["event"].wait(timeout=60.0)
+        return bool(holder["approved"])
+
+    def _show_timer_overlay_dialog(self, label: str, duration: str, holder: object) -> None:
+        data = holder  # type: ignore[assignment]
+        self.status_note.emit("Timer overlay prompt...")
+        clean = (label or "Timer").strip()
+        if clean.lower() == "timer":
+            prompt = f"Show your {duration} timer as a small digital overlay, {self.config.user_title}?"
+        else:
+            prompt = f"Show timer {clean} as a small digital overlay, {self.config.user_title}?"
+        dlg = ConfirmActionDialog(
+            "timer_overlay",
+            prompt,
+            self if self.isVisible() else None,
+            tts=self.tts,
+            vosk_model=self.wake_listener.get_model(),
+            ask_by_voice=bool(self.config.confirm_by_voice and self.config.tts_enabled),
+            badge_text="TIMER OVERLAY",
+            title_text="Show Digital Overlay?",
+            yes_label="Yes, Show Overlay",
+            no_label="No, Background",
+            accent_color="#00f0ff",
+            confirm_bg="#0891b2",
+            confirm_hover="#06b6d4",
+        )
+        approved = dlg.exec() == ConfirmActionDialog.DialogCode.Accepted
+        data["approved"] = approved
+        data["event"].set()
+
     # ---------- Settings & Hotkey ----------
 
     def _start_hotkey(self) -> None:
@@ -1305,6 +1442,25 @@ class JarvisMainWindow(QMainWindow):
         self.act_wake_toggle.setText(f"Wake Word ('{self.config.wake_word_phrase.title()}')")
         self.wake_listener.set_phrase(self.config.wake_word_phrase)
         self.wake_listener.set_threshold(self.config.wake_word_threshold)
+        self.speaker_lock.set_threshold(self.config.speaker_lock_threshold)
+        self.wake_listener.set_speaker_lock(self.config.speaker_lock_enabled)
+        self.app_triggers.enabled = bool(self.config.app_triggers_enabled)
+        self.notification_watcher.enabled = bool(self.config.notification_reader_enabled)
+        self.audio_ducker.enabled = bool(self.config.auto_duck_audio)
+        self.screen_time.enabled = bool(self.config.screen_time_enabled)
+        self.window_memory.enabled = bool(self.config.window_memory_enabled)
+        if self.config.screen_time_enabled:
+            self.screen_time.start()
+        if self.config.window_memory_enabled:
+            self.window_memory.start()
+        if self.config.clipboard_history_enabled:
+            self.clipboard_history.start()
+        else:
+            self.clipboard_history.stop()
+        if self.config.app_triggers_enabled:
+            self.app_triggers.start()
+        if self.config.notification_reader_enabled:
+            self.notification_watcher.start()
         if self.config.wake_word_enabled:
             self.wake_listener.start()
             self.wake_listener.resume()
@@ -1334,6 +1490,12 @@ class JarvisMainWindow(QMainWindow):
             shortcuts=self.shortcuts,
             on_run_command=lambda cmd: self.submit_text_command(cmd, speak_reply=True),
             parent=self,
+            app_triggers=self.app_triggers,
+            clipboard_history=self.clipboard_history,
+            speaker_lock=self.speaker_lock,
+            phone_remote=self.phone_remote,
+            screen_time=self.screen_time,
+            plugin_manager=self.plugin_manager,
         )
         dlg.exec()
 

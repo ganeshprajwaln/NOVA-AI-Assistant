@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile all Python modules
+        run: python -m compileall -q jarvis launch_nova.pyw
+      - name: Verify no secrets committed
+        shell: pwsh
+        run: |
+          $hits = Get-ChildItem -Path jarvis -Recurse -Filter "*.py" | Select-String -Pattern "AIza[0-9A-Za-z\-_]{30,}"
+          if ($hits) {
+            Write-Error "Potential API key found in source files!"
+            exit 1
+          }
+          Write-Host "Secret scan clean."

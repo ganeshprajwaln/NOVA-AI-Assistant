@@ -62,12 +62,16 @@ class WakeWordListener:
         on_wake: Optional[Callable[[], None]] = None,
         on_status: Optional[Callable[[str], None]] = None,
         on_level: Optional[Callable[[float], None]] = None,
+        speaker_lock=None,
+        speaker_lock_enabled: bool = False,
     ) -> None:
         self.phrase = (phrase or "nova").strip().lower()
         self.threshold = float(threshold)
         self.on_wake = on_wake or (lambda: None)
         self.on_status = on_status
         self.on_level = on_level
+        self.speaker_lock = speaker_lock
+        self.speaker_lock_enabled = bool(speaker_lock_enabled)
 
         self._stop_event = threading.Event()
         self._paused = threading.Event()
@@ -84,6 +88,9 @@ class WakeWordListener:
 
     def set_threshold(self, threshold: float) -> None:
         self.threshold = max(0.30, min(0.95, float(threshold)))
+
+    def set_speaker_lock(self, enabled: bool) -> None:
+        self.speaker_lock_enabled = bool(enabled)
 
     def pause(self) -> None:
         self._paused.set()
@@ -203,12 +210,16 @@ class WakeWordListener:
                     recognizer.Reset()
                     recent_loud = 0
                     partial_hits = 0
+                    audio_ring: List[np.ndarray] = []
                     target_exact = {" ".join(active_phrase.lower().split()), f"hey {' '.join(active_phrase.lower().split())}"}
                     while not self._stop_event.is_set() and not self._paused.is_set():
                         if self.phrase != active_phrase:
                             break
                         data, _ = stream.read(CHUNK_SIZE)
                         pcm = data[:, 0]
+                        audio_ring.append(pcm.copy())
+                        if len(audio_ring) > 12:  # ~1.5s rolling buffer for voice lock
+                            audio_ring.pop(0)
                         rms = float(np.sqrt(np.mean(np.square(pcm.astype(np.float32) / 32768.0))))
                         if self.on_level:
                             self.on_level(min(1.0, rms * 8.0))
@@ -237,6 +248,14 @@ class WakeWordListener:
 
                         now = time.monotonic()
                         if triggered and (now - last_trigger) > 2.2:
+                            if self.speaker_lock_enabled and self.speaker_lock is not None and self.speaker_lock.is_enrolled():
+                                sample = np.concatenate(audio_ring) if audio_ring else pcm
+                                ok, score = self.speaker_lock.verify_audio(sample, sr=SAMPLE_RATE)
+                                _log_wake(f"voice_lock ok={ok} score={score:.2f} thr={self.speaker_lock.threshold:.2f}")
+                                if not ok:
+                                    partial_hits = 0
+                                    recognizer.Reset()
+                                    continue
                             last_trigger = now
                             partial_hits = 0
                             recognizer.Reset()
