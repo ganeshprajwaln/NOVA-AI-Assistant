@@ -139,7 +139,10 @@ class JarvisConfig:
     auto_duck_audio: bool = False
     screen_time_enabled: bool = True
     window_memory_enabled: bool = False
+    window_memory_ocr_enabled: bool = False
     phone_remote_port: int = 8765
+    home_assistant_url: str = ""
+    home_assistant_token: str = ""
 
     # Safety
     confirm_destructive_actions: bool = True

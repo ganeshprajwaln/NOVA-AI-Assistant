@@ -1,10 +1,17 @@
 # N.O.V.A. MK-VII — Sci-Fi Desktop AI Assistant
 
-A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **119 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
+A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **126 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
 
 > **Zero secrets included:** On first launch, a clean Setup Wizard asks each user to paste their **own** free [Gemini API key](https://aistudio.google.com/apikey) (or choose 100% offline **Ollama**). All keys, notes, voiceprints, screen-time DBs, plugins, routines, and logs stay strictly in `%LOCALAPPDATA%\Jarvis\`.
 
-## What's New in v1.1.0
+## What's New in v1.2.0
+- **Faster Adaptive Screen Recognition**: Switched from `ImageGrab` + `1920px LANCZOS q=92` to native Win32 `BitBlt` capture + `BILINEAR` adaptive JPEG (`1024px q=76`, auto-bumping to `1440px q=82` for small text/errors/items) + warm TLS Gemini session pooling + 2.5s frame cache + active window title context + direct local Ollama fallback (~4–6x smaller upload, significantly faster replies).
+- **One-Click "Install Update & Restart"**: Launches downloaded installer safely behind voice confirmation (`"install update"` / **`HUB → SYSTEM → INSTALL UPDATE`**).
+- **Offline Windows OCR Screen Memory**: Local Windows `OcrEngine` text indexing in SQLite (`"ocr screen"` / `"find where I saw <error>"`), still skipping private browsing & password vaults.
+- **Wake-on-LAN & Home Assistant Smart Home**: UDP magic packets (`"wake up gaming pc"`) + optional Home Assistant REST API (`"turn on desk lamp"`, `"list lights"`).
+- **Repo Polish**: MIT [`LICENSE`](LICENSE), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`examples/hello_plugin.py`](examples/hello_plugin.py).
+
+## What's Included From v1.1.0
 - **True Non-Intrusive Floating Corner Overlays**: Replaced the full-screen window with independent tiny pill windows using native Win32 flags (`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT`) — zero Alt-Tab entries, never steals focus, 100% click-through outside `■ STOP`.
 - **Auto-Fading Subtitle Pill**: Compact bottom-center click-through transcript pill when N.O.V.A. hears you or responds.
 - **Persistent Digital Timers, Pomodoro Focus Mode & Stopwatch**:
@@ -47,4 +54,7 @@ Or launch console-free with `run_nova.bat` / `launch_nova.pyw`.
 .\.venv\Scripts\pyinstaller.exe --noconfirm --clean nova.spec
 # Then compile installer\nova_setup.iss with Inno Setup 6
 ```
-Produces a clean, key-free `installer\output\NOVA_Setup_v1.1.exe`.
+Produces a clean, key-free `installer\output\NOVA_Setup_v1.2.exe`.
+
+## License & Contributing
+Released under the [MIT License](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [`examples/hello_plugin.py`](examples/hello_plugin.py) to add your own tools.

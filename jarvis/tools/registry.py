@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from jarvis.config import JarvisConfig
-from jarvis.core import updater
-from jarvis.core.phone_remote import PhoneRemoteServer
 from jarvis.tools import (
     apps,
     browser_tabs,
@@ -22,6 +20,7 @@ from jarvis.tools import (
     notifications,
     now_playing,
     power_ops,
+    smart_home,
     system_ctrl,
     ui_control,
     undo,
@@ -38,7 +37,7 @@ from jarvis.tools.screen_time import ScreenTimeTracker
 from jarvis.tools.screen_watch import ScreenWatcher
 from jarvis.tools.second_brain import SecondBrain
 from jarvis.tools.shortcuts import ShortcutManager
-from jarvis.tools.window_memory import WindowMemoryTracker
+from jarvis.tools.window_memory import WindowMemoryTracker, ocr_screen_now
 from jarvis.voice.speaker_lock import SpeakerLock
 
 
@@ -318,6 +317,21 @@ class ToolRegistry:
             return ("check_for_updates", {})
         if text in {"download update", "download latest update"}:
             return ("download_update", {})
+        if text in {"install update", "update and restart", "install update and restart"}:
+            return ("install_update", {})
+        if text in {"read text on screen", "ocr screen", "extract screen text"}:
+            return ("ocr_screen", {})
+        if text in {"list wol devices", "wake on lan devices", "list smart devices"}:
+            return ("list_wol_devices", {})
+        if text in {"list home devices", "smart home devices", "list lights"}:
+            return ("ha_list_devices", {})
+        m = re.fullmatch(r"wake\s+(?:up\s+)?(.+)", text)
+        if m and m.group(1).strip() not in {"word", "me up"}:
+            return ("send_wake_on_lan", {"name_or_mac": m.group(1).strip()})
+        m = re.fullmatch(r"(turn\s+on|turn\s+off|toggle)\s+(?:the\s+)?(.+?)(?:\s+light|\s+switch|\s+fan)?", text)
+        if m and m.group(2).strip() not in {"overlay", "voice lock", "wake word", "notifications"}:
+            act_map = {"turn on": "turn_on", "turn off": "turn_off", "toggle": "toggle"}
+            return ("ha_control_device", {"device_or_entity": m.group(2).strip(), "action": act_map[m.group(1)]})
         if text in {"start focus", "start focus mode", "start pomodoro", "pomodoro"}:
             return ("start_pomodoro", {})
         if text in {"stop focus", "stop focus mode", "stop pomodoro", "end focus"}:
@@ -592,11 +606,14 @@ def build_default_registry(
     plugin_manager: Optional[PluginManager] = None,
     llm_ask: Optional[Callable[[str], str]] = None,
     on_voice_lock_changed: Optional[Callable[[bool], None]] = None,
-    phone_remote: Optional[PhoneRemoteServer] = None,
+    phone_remote: Optional[Any] = None,
     meeting_recorder: Optional[MeetingRecorder] = None,
     screen_time: Optional[ScreenTimeTracker] = None,
     window_memory: Optional[WindowMemoryTracker] = None,
 ) -> ToolRegistry:
+    from jarvis.core import updater
+    from jarvis.core.phone_remote import PhoneRemoteServer
+
     reg = ToolRegistry(config)
     pm = productivity or ProductivityManager()
     rm = routines or RoutineManager()
@@ -1891,6 +1908,18 @@ def build_default_registry(
             handler=updater.download_latest_update,
         )
     )
+    reg.register(
+        ToolDefinition(
+            name="install_update",
+            description="Install the downloaded N.O.V.A. update and restart cleanly (asks confirmation first).",
+            parameters={
+                "type": "object",
+                "properties": {"silent": {"type": "boolean", "description": "Run silently (default True)."}},
+            },
+            handler=lambda silent=True: updater.install_update_and_restart(silent=silent),
+            requires_confirmation=lambda _args, cfg: f"Shall I install the update and restart N.O.V.A., {cfg.user_title}?",
+        )
+    )
 
     # Speaker Verification (Voice Lock)
     def _set_voice_lock_tool(enabled: bool) -> str:
@@ -2311,7 +2340,7 @@ def build_default_registry(
     reg.register(
         ToolDefinition(
             name="search_window_memory",
-            description="Search the opt-in local log of recently viewed window titles.",
+            description="Search the opt-in local log of recently viewed window titles and OCR text.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -2320,6 +2349,79 @@ def build_default_registry(
                 },
             },
             handler=lambda query="", limit=5: wm.search(query, limit),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="ocr_screen",
+            description="Extract visible text from the current screen using offline Windows OCR.",
+            parameters={"type": "object", "properties": {}},
+            handler=ocr_screen_now,
+        )
+    )
+
+    # ---------- v1.2 Wake-on-LAN & Smart Home (Home Assistant) ----------
+    reg.register(
+        ToolDefinition(
+            name="save_wol_device",
+            description="Save a PC/device name and MAC address for Wake-on-LAN.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "mac": {"type": "string", "description": "Format AA:BB:CC:DD:EE:FF"},
+                },
+                "required": ["name", "mac"],
+            },
+            handler=smart_home.save_wol_device,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_wol_devices",
+            description="List saved Wake-on-LAN devices.",
+            parameters={"type": "object", "properties": {}},
+            handler=smart_home.list_wol_devices,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="send_wake_on_lan",
+            description="Send a Wake-on-LAN magic packet to turn on a saved PC or MAC address.",
+            parameters={
+                "type": "object",
+                "properties": {"name_or_mac": {"type": "string"}},
+                "required": ["name_or_mac"],
+            },
+            handler=smart_home.send_wake_on_lan,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="ha_list_devices",
+            description="List smart home devices (lights, switches, fans, scenes) from Home Assistant.",
+            parameters={
+                "type": "object",
+                "properties": {"domain": {"type": "string", "description": "Optional domain like 'light' or 'switch'."}},
+            },
+            handler=lambda domain="": smart_home.ha_list_devices(config, domain=domain),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="ha_control_device",
+            description="Turn on, turn off, or toggle a Home Assistant smart home device or scene.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "device_or_entity": {"type": "string"},
+                    "action": {"type": "string", "enum": ["turn_on", "turn_off", "toggle"]},
+                },
+                "required": ["device_or_entity"],
+            },
+            handler=lambda device_or_entity, action="toggle": smart_home.ha_control_device(
+                config, device_or_entity, action
+            ),
         )
     )
 

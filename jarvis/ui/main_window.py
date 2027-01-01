@@ -245,6 +245,7 @@ class JarvisMainWindow(QMainWindow):
         self.screen_time.enabled = bool(self.config.screen_time_enabled)
         self.window_memory = WindowMemoryTracker()
         self.window_memory.enabled = bool(self.config.window_memory_enabled)
+        self.window_memory.ocr_enabled = bool(self.config.window_memory_ocr_enabled)
         self.phone_remote = PhoneRemoteServer(
             on_command=lambda txt: self.automation_triggered.emit("Phone Remote", txt),
             get_status=self._remote_status_snapshot,
@@ -1449,6 +1450,7 @@ class JarvisMainWindow(QMainWindow):
         self.audio_ducker.enabled = bool(self.config.auto_duck_audio)
         self.screen_time.enabled = bool(self.config.screen_time_enabled)
         self.window_memory.enabled = bool(self.config.window_memory_enabled)
+        self.window_memory.ocr_enabled = bool(self.config.window_memory_ocr_enabled)
         if self.config.screen_time_enabled:
             self.screen_time.start()
         if self.config.window_memory_enabled:

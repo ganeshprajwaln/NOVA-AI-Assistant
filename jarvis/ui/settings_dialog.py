@@ -405,6 +405,10 @@ class SettingsDialog(QDialog):
         self.winmem_check.setChecked(self.config.window_memory_enabled)
         form.addRow("", self.winmem_check)
 
+        self.ocr_mem_check = QCheckBox("Also index offline Windows OCR text in screen memory")
+        self.ocr_mem_check.setChecked(self.config.window_memory_ocr_enabled)
+        form.addRow("", self.ocr_mem_check)
+
         return w
 
     def _test_gemini_key(self) -> None:
@@ -460,6 +464,15 @@ class SettingsDialog(QDialog):
         self.ics_edit = QLineEdit(self.config.calendar_ics_url)
         self.ics_edit.setPlaceholderText("https://calendar.google.com/calendar/ical/.../basic.ics")
         form.addRow("Calendar .ics URL:", self.ics_edit)
+
+        self.ha_url_edit = QLineEdit(self.config.home_assistant_url)
+        self.ha_url_edit.setPlaceholderText("http://homeassistant.local:8123")
+        form.addRow("Home Assistant URL:", self.ha_url_edit)
+
+        self.ha_token_edit = QLineEdit(self.config.home_assistant_token)
+        self.ha_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ha_token_edit.setPlaceholderText("Long-Lived Access Token")
+        form.addRow("Home Assistant Token:", self.ha_token_edit)
         return w
 
     def _refresh_models(self) -> None:
@@ -560,6 +573,8 @@ class SettingsDialog(QDialog):
         self.config.gmail_address = self.gmail_edit.text().strip()
         self.config.gmail_app_password = self.gmail_pw_edit.text().strip()
         self.config.calendar_ics_url = self.ics_edit.text().strip()
+        self.config.home_assistant_url = self.ha_url_edit.text().strip()
+        self.config.home_assistant_token = self.ha_token_edit.text().strip()
         self.config.fast_path_enabled = self.fast_path_check.isChecked()
         self.config.confirm_destructive_actions = self.confirm_check.isChecked()
         self.config.confirm_by_voice = self.confirm_voice_check.isChecked()
@@ -578,5 +593,6 @@ class SettingsDialog(QDialog):
         self.config.auto_duck_audio = self.duck_check.isChecked()
         self.config.screen_time_enabled = self.screentime_check.isChecked()
         self.config.window_memory_enabled = self.winmem_check.isChecked()
+        self.config.window_memory_ocr_enabled = self.ocr_mem_check.isChecked()
         self.config.save()
         self.accept()

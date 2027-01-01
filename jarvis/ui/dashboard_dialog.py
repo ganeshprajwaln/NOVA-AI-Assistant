@@ -550,9 +550,11 @@ class DashboardDialog(QDialog):
         b_pl.clicked.connect(lambda: (self.on_run_command("reload plugins"), self._refresh_sys_tab()))
         b_upd = QPushButton("CHECK UPDATES")
         b_upd.clicked.connect(lambda: self.on_run_command("check for updates"))
+        b_inst = QPushButton("INSTALL UPDATE")
+        b_inst.clicked.connect(lambda: self.on_run_command("install update"))
         b_ref = QPushButton("REFRESH")
         b_ref.clicked.connect(self._refresh_sys_tab)
-        for b in (b_dl, b_pl, b_upd, b_ref):
+        for b in (b_dl, b_pl, b_upd, b_inst, b_ref):
             row2.addWidget(b)
         lay.addLayout(row2)
         self._refresh_sys_tab()

@@ -104,3 +104,36 @@ def download_latest_update(timeout: float = 180.0) -> str:
         return f"Downloaded {name} ({out_path.stat().st_size // (1024 * 1024)} MB). Saved to your NOVA updates folder."
     except Exception as exc:
         return f"Update download failed: {exc}"
+
+
+def find_downloaded_installer() -> Optional[Path]:
+    """Return the newest downloaded NOVA installer .exe in UPDATES_DIR, if any."""
+    if not UPDATES_DIR.exists():
+        return None
+    exes = sorted(UPDATES_DIR.glob("*.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return exes[0] if exes else None
+
+
+def install_update_and_restart(installer_path: str = "", silent: bool = True) -> str:
+    """Launch the downloaded installer to update N.O.V.A. and restart cleanly."""
+    import subprocess
+    import sys
+
+    target: Optional[Path] = Path(installer_path) if installer_path.strip() else find_downloaded_installer()
+    if target is None or not target.exists():
+        res = download_latest_update()
+        target = find_downloaded_installer()
+        if target is None or not target.exists():
+            return res
+
+    if sys.platform != "win32":
+        return f"Installer ready at {target}."
+
+    args = [str(target)]
+    if silent:
+        args.extend(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+    try:
+        subprocess.Popen(args, close_fds=True)
+        return f"Launching {target.name} to install the update and restart N.O.V.A., sir."
+    except Exception as exc:
+        return f"Couldn't launch installer: {exc}"
