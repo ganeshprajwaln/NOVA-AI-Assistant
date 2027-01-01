@@ -60,6 +60,9 @@ class JarvisAgent:
         meeting_recorder=None,
         screen_time=None,
         window_memory=None,
+        routine_teacher=None,
+        ambience=None,
+        shield_mode=None,
     ) -> None:
         self.config = config
         self.productivity = productivity
@@ -82,6 +85,9 @@ class JarvisAgent:
         self.meeting_recorder = meeting_recorder
         self.screen_time = screen_time
         self.window_memory = window_memory
+        self.routine_teacher = routine_teacher
+        self.ambience = ambience
+        self.shield_mode = shield_mode
         self.cancel_event = cancel_event or threading.Event()
         self.client = OllamaClient(config.ollama_host)
         self.gemini = GeminiClient(config.gemini_api_key, config.gemini_model)
@@ -109,6 +115,9 @@ class JarvisAgent:
             meeting_recorder=self.meeting_recorder,
             screen_time=self.screen_time,
             window_memory=self.window_memory,
+            routine_teacher=self.routine_teacher,
+            ambience=self.ambience,
+            shield_mode=self.shield_mode,
         )
         self.confirm_callback = confirm_callback
         self.on_tool_event = on_tool_event
@@ -170,6 +179,9 @@ class JarvisAgent:
             meeting_recorder=self.meeting_recorder,
             screen_time=self.screen_time,
             window_memory=self.window_memory,
+            routine_teacher=self.routine_teacher,
+            ambience=self.ambience,
+            shield_mode=self.shield_mode,
         )
 
     def clear_history(self) -> None:
