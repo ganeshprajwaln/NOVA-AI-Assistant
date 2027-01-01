@@ -325,12 +325,51 @@ def system_action(action: str) -> str:
     return f"Unknown system action '{action}'."
 
 
+_GPU_CACHE: Dict[str, object] = {"ts": 0.0, "data": None}
+
+
+def get_gpu_stats() -> Optional[Dict[str, object]]:
+    """Return cached NVIDIA GPU utilization/temp/VRAM via nvidia-smi, or None if unavailable."""
+    now = time.monotonic()
+    if now - float(_GPU_CACHE["ts"]) < 3.0:
+        return _GPU_CACHE["data"]  # type: ignore[return-value]
+    result: Optional[Dict[str, object]] = None
+    try:
+        res = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            parts = [p.strip() for p in res.stdout.strip().splitlines()[0].split(",")]
+            if len(parts) >= 5:
+                result = {
+                    "name": parts[0],
+                    "gpu_percent": int(round(float(parts[1]))),
+                    "gpu_temp": int(round(float(parts[2]))),
+                    "vram_used_mb": int(round(float(parts[3]))),
+                    "vram_total_mb": int(round(float(parts[4]))),
+                }
+    except Exception:
+        result = None
+    _GPU_CACHE["ts"] = now
+    _GPU_CACHE["data"] = result
+    return result
+
+
 def get_system_status_data() -> Dict[str, object]:
     cpu = psutil.cpu_percent(interval=None)
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(os.environ.get("SystemDrive", "C:\\") + "\\")
     battery = psutil.sensors_battery()
     vol = get_volume_info()
+    gpu = get_gpu_stats()
     uptime_s = max(0, int(time.time() - psutil.boot_time()))
     hours, rem = divmod(uptime_s, 3600)
     minutes, _ = divmod(rem, 60)
@@ -354,6 +393,11 @@ def get_system_status_data() -> Dict[str, object]:
         "battery_plugged": battery.power_plugged if battery else None,
         "volume_percent": vol["level"],
         "volume_muted": vol["muted"],
+        "gpu_percent": gpu["gpu_percent"] if gpu else None,
+        "gpu_temp": gpu["gpu_temp"] if gpu else None,
+        "gpu_name": gpu["name"] if gpu else None,
+        "vram_used_mb": gpu["vram_used_mb"] if gpu else None,
+        "vram_total_mb": gpu["vram_total_mb"] if gpu else None,
         "uptime": f"{hours}h {minutes}m",
         "active_window": active_window,
     }

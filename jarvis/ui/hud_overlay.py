@@ -213,8 +213,13 @@ class _StatsPillOverlay(QWidget):
         items = [
             ("CPU", float(self._stats.get("cpu_percent") or 0), "#00f0ff"),
             ("MEM", float(self._stats.get("ram_percent") or 0), "#38bdf8"),
-            ("DSK", float(self._stats.get("disk_percent") or 0), "#818cf8"),
         ]
+        gpu = self._stats.get("gpu_percent")
+        if gpu is not None:
+            temp = self._stats.get("gpu_temp")
+            lbl = f"G{int(temp)}°" if temp is not None else "GPU"
+            items.append((lbl, float(gpu), "#a78bfa"))
+        items.append(("DSK", float(self._stats.get("disk_percent") or 0), "#818cf8"))
         vol = self._stats.get("volume_percent")
         if vol is not None:
             items.append(("VOL", 0.0 if self._stats.get("volume_muted") else float(vol), "#00ffaa"))
@@ -347,6 +352,67 @@ class _SubtitlePillOverlay(QWidget):
         p.end()
 
 
+class _NowPlayingPillOverlay(QWidget):
+    """Compact click-through bottom-left track badge (auto-hides when nothing is playing)."""
+
+    _WIDTH = 260
+    _HEIGHT = 44
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setFixedSize(self._WIDTH, self._HEIGHT)
+        self._title = ""
+        self._artist = ""
+
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        _apply_win32_overlay_styles(self, click_through=True)
+
+    def update_track(self, title: str, artist: str = "", playing: bool = True) -> None:
+        clean_title = (title or "").strip()
+        if not clean_title or not playing:
+            self.hide()
+            return
+        self._title = clean_title[:32] + ("…" if len(clean_title) > 32 else "")
+        self._artist = (artist or "").strip()[:34]
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geom = screen.availableGeometry() or screen.geometry()
+            self.move(geom.left() + _PAD, geom.bottom() - self._HEIGHT - _PAD)
+        if not self.isVisible():
+            self.show()
+            _apply_win32_overlay_styles(self, click_through=True)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # type: ignore[override]
+        if not self._title:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setBrush(QColor(3, 12, 26, 208))
+        p.setPen(QPen(QColor(0, 255, 170, 145), 1.2))
+        p.drawRoundedRect(0.6, 0.6, w - 1.2, h - 1.2, 8, 8)
+        p.fillRect(1, 7, 3, h - 14, QColor("#00ffaa"))
+        p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+        p.setPen(QColor("#e8fdff"))
+        p.drawText(12, 6, w - 22, 16, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"♪ {self._title}")
+        p.setFont(QFont("Consolas", 7))
+        p.setPen(QColor("#7dd3fc"))
+        p.drawText(12, 22, w - 22, 14, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._artist or "PLAYING")
+        p.end()
+
+
 class StarkHudOverlay(QObject):
     """Lightweight floating corner HUD overlay: N.O.V.A. pill + resource monitor + active STOP pill only.
 
@@ -366,6 +432,7 @@ class StarkHudOverlay(QObject):
         self._stats_pill = _StatsPillOverlay()
         self._stop_pill = _OverlayStopPill()
         self._subtitle_pill = _SubtitlePillOverlay()
+        self._now_playing_pill = _NowPlayingPillOverlay()
         self._stop_pill.clicked.connect(self.stop_requested.emit)
 
         self._timer = QTimer(self)
@@ -407,6 +474,7 @@ class StarkHudOverlay(QObject):
         self._brand_pill.hide()
         self._stats_pill.hide()
         self._subtitle_pill.hide()
+        self._now_playing_pill.hide()
 
     def set_state(self, state: AssistantState) -> None:
         self._state = state
@@ -449,6 +517,12 @@ class StarkHudOverlay(QObject):
     def show_subtitle(self, text: str, seconds: float = 5.5) -> None:
         if self._visible:
             self._subtitle_pill.show_message(text, seconds=seconds)
+
+    def set_now_playing(self, title: str, artist: str = "", playing: bool = True) -> None:
+        if self._visible:
+            self._now_playing_pill.update_track(title, artist, playing)
+        else:
+            self._now_playing_pill.hide()
 
     def _tick(self) -> None:
         self._brand_pill._phase = (self._brand_pill._phase + 0.08) % (math.tau * 200)

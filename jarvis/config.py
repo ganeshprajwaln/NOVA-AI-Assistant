@@ -143,6 +143,8 @@ class JarvisConfig:
     phone_remote_port: int = 8765
     home_assistant_url: str = ""
     home_assistant_token: str = ""
+    command_bar_hotkey: str = "alt+space"
+    now_playing_overlay_enabled: bool = True
 
     # Safety
     confirm_destructive_actions: bool = True

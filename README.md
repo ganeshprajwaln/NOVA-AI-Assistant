@@ -1,10 +1,24 @@
 # N.O.V.A. MK-VII — Sci-Fi Desktop AI Assistant
 
-A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **126 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
+A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **Spotlight quick command bar (`Alt+Space`)**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **147 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
 
 > **Zero secrets included:** On first launch, a clean Setup Wizard asks each user to paste their **own** free [Gemini API key](https://aistudio.google.com/apikey) (or choose 100% offline **Ollama**). All keys, notes, voiceprints, screen-time DBs, plugins, routines, and logs stay strictly in `%LOCALAPPDATA%\Jarvis\`.
 
-## What's New in v1.2.0
+## What's New in v1.3.0
+- **Spotlight Quick Command Bar (`Alt+Space`)**: Floating translucent command palette over any app — type a command, hit Enter, done.
+- **NVIDIA GPU Telemetry in Resource Pill**: Live GPU load, temperature (`G51°`), and VRAM via cached `nvidia-smi`.
+- **Mini "Now Playing" Overlay Pill**: Compact bottom-left track badge showing active song title & artist (auto-hides when paused).
+- **"Teach Me" Voice Routine Recorder**: `"start teaching routine study"` → `"add step ..."` → `"finish teaching"`.
+- **Text Snippet Vault / Expander**: Save reusable templates and paste them anywhere via `"paste snippet <name>"`.
+- **Live Translator Mode**: `"translate <phrase> to <language>"` (copies translation automatically).
+- **Voice Git & GitHub Assistant**: `"git status"`, `"summarize my changes"`, `"check github"`.
+- **Encrypted Backup & Restore**: Stdlib PBKDF2-HMAC-SHA256 + SHA-256 CTR + HMAC-SHA256 password-protected `.nbak` backup archives.
+- **3-Second System Diagnostics**: Checks mic, wake model, Piper voice, Gemini/Ollama, GPU, and disk (`"run diagnostics"` / **`HUB → SYSTEM → DIAGNOSTICS`**).
+- **Offline Ambient Focus Soundscapes**: Pure NumPy synthesized `arc_hum`, `rain`, `brown_noise`, and `deep_space` (`"play rain"`, `"stop ambience"`).
+- **Gaming / Focus Shield Mode**: One-command HUD + distraction-silencing toggle with clean state restore (`"gaming shield"`, `"focus shield"`, `"shield off"`).
+- **Evening Recap & Headless CI Smoke Tests**: `"evening recap"` + automated `tests/test_smoke.py` running on every GitHub PR.
+
+## What's Included From v1.2.0
 - **Faster Adaptive Screen Recognition**: Switched from `ImageGrab` + `1920px LANCZOS q=92` to native Win32 `BitBlt` capture + `BILINEAR` adaptive JPEG (`1024px q=76`, auto-bumping to `1440px q=82` for small text/errors/items) + warm TLS Gemini session pooling + 2.5s frame cache + active window title context + direct local Ollama fallback (~4–6x smaller upload, significantly faster replies).
 - **One-Click "Install Update & Restart"**: Launches downloaded installer safely behind voice confirmation (`"install update"` / **`HUB → SYSTEM → INSTALL UPDATE`**).
 - **Offline Windows OCR Screen Memory**: Local Windows `OcrEngine` text indexing in SQLite (`"ocr screen"` / `"find where I saw <error>"`), still skipping private browsing & password vaults.
@@ -54,7 +68,7 @@ Or launch console-free with `run_nova.bat` / `launch_nova.pyw`.
 .\.venv\Scripts\pyinstaller.exe --noconfirm --clean nova.spec
 # Then compile installer\nova_setup.iss with Inno Setup 6
 ```
-Produces a clean, key-free `installer\output\NOVA_Setup_v1.2.exe`.
+Produces a clean, key-free `installer\output\NOVA_Setup_v1.3.exe`.
 
 ## License & Contributing
 Released under the [MIT License](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [`examples/hello_plugin.py`](examples/hello_plugin.py) to add your own tools.

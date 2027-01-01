@@ -7,11 +7,14 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from jarvis.config import JarvisConfig
 from jarvis.tools import (
     apps,
+    backup,
     browser_tabs,
     clipboard,
+    diagnostics,
     doc_qa,
     downloads_cleaner,
     files_web,
+    git_assistant,
     google_workspace,
     gui_agent,
     gui_auto,
@@ -21,11 +24,16 @@ from jarvis.tools import (
     now_playing,
     power_ops,
     smart_home,
+    snippets,
     system_ctrl,
+    translator,
     ui_control,
     undo,
     vision,
 )
+from jarvis.tools.shield_mode import ShieldModeManager
+from jarvis.tools.teach_routine import RoutineTeacher
+from jarvis.voice.ambience import AmbiencePlayer
 from jarvis.tools.app_triggers import AppTriggerManager
 from jarvis.tools.automations import AutomationManager
 from jarvis.tools.jarvis_extras import MemoryManager
@@ -325,6 +333,52 @@ class ToolRegistry:
             return ("list_wol_devices", {})
         if text in {"list home devices", "smart home devices", "list lights"}:
             return ("ha_list_devices", {})
+        if text in {"finish teaching", "stop teaching", "save taught routine"}:
+            return ("finish_teaching_routine", {})
+        if text in {"cancel teaching", "abort teaching"}:
+            return ("cancel_teaching_routine", {})
+        if text in {"list snippets", "show snippets", "my snippets"}:
+            return ("list_snippets", {})
+        if text in {"git status", "repo status"}:
+            return ("git_status", {})
+        if text in {"summarize my changes", "git diff summary", "whats changed"}:
+            return ("git_diff_summary", {})
+        if text in {"check github", "repo health", "github status", "check prs"}:
+            return ("github_repo_health", {})
+        if text in {"diagnostics", "run diagnostics", "system check", "health check", "self test"}:
+            return ("run_diagnostics", {})
+        if text in {"evening recap", "daily recap", "end of day recap", "recap today"}:
+            return ("evening_recap", {})
+        if text in {"gaming shield", "gaming shield on", "enable gaming shield"}:
+            return ("engage_shield", {"mode": "gaming"})
+        if text in {"focus shield", "focus shield on", "enable focus shield"}:
+            return ("engage_shield", {"mode": "focus"})
+        if text in {"shield off", "disable shield", "gaming shield off", "focus shield off"}:
+            return ("disengage_shield", {})
+        if text in {"stop ambience", "stop soundscape", "stop background sound", "stop rain"}:
+            return ("stop_ambience", {})
+        if text in {"play rain", "rain ambience", "rain sounds"}:
+            return ("start_ambience", {"kind": "rain"})
+        if text in {"play brown noise", "brown noise"}:
+            return ("start_ambience", {"kind": "brown_noise"})
+        if text in {"play arc hum", "arc hum", "reactor hum"}:
+            return ("start_ambience", {"kind": "arc_hum"})
+        if text in {"play deep space", "deep space ambience", "space drone"}:
+            return ("start_ambience", {"kind": "deep_space"})
+        if text in {"gpu status", "gpu temp", "gpu usage"}:
+            return ("get_gpu_status", {})
+        m = re.fullmatch(r"(?:start\s+)?teach(?:ing)?\s+(?:me\s+)?(?:a\s+)?routine\s+(?:named\s+|called\s+)?(.+)", text)
+        if m:
+            return ("start_teaching_routine", {"name": m.group(1).strip()})
+        m = re.fullmatch(r"add\s+step\s+(.+)", text)
+        if m:
+            return ("add_taught_step", {"step": m.group(1).strip()})
+        m = re.fullmatch(r"paste\s+snippet\s+(.+)", text)
+        if m:
+            return ("paste_snippet", {"name": m.group(1).strip()})
+        m = re.fullmatch(r"translate\s+(.+?)\s+(?:to|into)\s+([a-zA-Z]+)", text)
+        if m:
+            return ("translate_text", {"text": m.group(1).strip(), "target_language": m.group(2).strip()})
         m = re.fullmatch(r"wake\s+(?:up\s+)?(.+)", text)
         if m and m.group(1).strip() not in {"word", "me up"}:
             return ("send_wake_on_lan", {"name_or_mac": m.group(1).strip()})
@@ -610,6 +664,9 @@ def build_default_registry(
     meeting_recorder: Optional[MeetingRecorder] = None,
     screen_time: Optional[ScreenTimeTracker] = None,
     window_memory: Optional[WindowMemoryTracker] = None,
+    routine_teacher: Optional[RoutineTeacher] = None,
+    ambience: Optional[AmbiencePlayer] = None,
+    shield_mode: Optional[ShieldModeManager] = None,
 ) -> ToolRegistry:
     from jarvis.core import updater
     from jarvis.core.phone_remote import PhoneRemoteServer
@@ -631,6 +688,9 @@ def build_default_registry(
     mr = meeting_recorder or MeetingRecorder(second_brain=sb)
     st = screen_time or ScreenTimeTracker()
     wm = window_memory or WindowMemoryTracker()
+    rt = routine_teacher or RoutineTeacher(rm)
+    amb = ambience or AmbiencePlayer()
+    sh = shield_mode or ShieldModeManager(on_overlay=on_overlay_toggle, notification_watcher=nw, ambience=amb)
     reg.routines = rm  # type: ignore[attr-defined]
 
     def _toggle_overlay(enabled: bool) -> str:
@@ -2426,6 +2486,229 @@ def build_default_registry(
     )
 
     # Auto-load user drop-in plugins on registry build
+    # ---------- v1.3 Power Pack: GPU, Teach Routine, Snippets, Translator, Git, Backup, Diagnostics, Ambience, Shield, Recap ----------
+    def _gpu_status_tool() -> str:
+        g = system_ctrl.get_gpu_stats()
+        if not g:
+            return "No NVIDIA GPU telemetry detected."
+        return f"{g['name']}: {g['gpu_percent']}% load, {g['gpu_temp']}°C, {g['vram_used_mb']}/{g['vram_total_mb']} MB VRAM."
+
+    def _evening_recap_tool() -> str:
+        pomo = pm.get_pomodoro_state()
+        cycles = int(pomo.get("cycles_done", 0)) if pomo else 0
+        parts = [
+            f"Evening recap, {config.user_title}.",
+            st.summary(1),
+            f"Focus sessions completed: {cycles}." if cycles else "",
+            pm.list_timers(),
+            google_workspace.get_upcoming_events(config, limit=3),
+        ]
+        return " ".join(p for p in parts if p)
+
+    reg.register(
+        ToolDefinition(
+            name="get_gpu_status",
+            description="Report live NVIDIA GPU utilization, temperature, and VRAM usage.",
+            parameters={"type": "object", "properties": {}},
+            handler=_gpu_status_tool,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="start_teaching_routine",
+            description="Start 'teach me' mode to record spoken/typed steps into a named routine.",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=rt.start,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="add_taught_step",
+            description="Add a step to the currently taught routine.",
+            parameters={"type": "object", "properties": {"step": {"type": "string"}}, "required": ["step"]},
+            handler=rt.add_step,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="finish_teaching_routine",
+            description="Save the currently taught routine.",
+            parameters={"type": "object", "properties": {}},
+            handler=rt.finish,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="cancel_teaching_routine",
+            description="Cancel teaching mode without saving.",
+            parameters={"type": "object", "properties": {}},
+            handler=rt.cancel,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="save_snippet",
+            description="Save a reusable text snippet/template to the snippet vault.",
+            parameters={
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["name", "text"],
+            },
+            handler=snippets.save_snippet,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_snippets",
+            description="List saved text snippets.",
+            parameters={"type": "object", "properties": {}},
+            handler=snippets.list_snippets,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="delete_snippet",
+            description="Delete a saved text snippet by name.",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=snippets.delete_snippet,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="paste_snippet",
+            description="Copy and paste a saved snippet into the active window.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "paste_now": {"type": "boolean", "description": "Press Ctrl+V (default True)."},
+                },
+                "required": ["name"],
+            },
+            handler=lambda name, paste_now=True: snippets.paste_snippet(name, paste_now=paste_now),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="translate_text",
+            description="Translate text into another language and copy it to the clipboard.",
+            parameters={
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "target_language": {"type": "string"}},
+                "required": ["text"],
+            },
+            handler=lambda text, target_language="Spanish": translator.translate_text(
+                text, target_language=target_language, llm_ask=llm_ask
+            ),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="git_status",
+            description="Check git branch and changed files in a project folder.",
+            parameters={"type": "object", "properties": {"path": {"type": "string"}}},
+            handler=git_assistant.git_status,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="git_diff_summary",
+            description="Summarize uncommitted git changes in a project folder.",
+            parameters={"type": "object", "properties": {"path": {"type": "string"}}},
+            handler=lambda path="": git_assistant.git_diff_summary(path, llm_ask=llm_ask),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="github_repo_health",
+            description="Check open PR count and latest CI status on a public GitHub repo.",
+            parameters={"type": "object", "properties": {"repo": {"type": "string"}}},
+            handler=git_assistant.github_repo_health,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="export_backup",
+            description="Export an encrypted password-protected backup of all N.O.V.A. data.",
+            parameters={
+                "type": "object",
+                "properties": {"password": {"type": "string"}, "out_path": {"type": "string"}},
+                "required": ["password"],
+            },
+            handler=backup.export_encrypted_backup,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="restore_backup",
+            description="Restore N.O.V.A. data from an encrypted .nbak backup file (asks confirmation first).",
+            parameters={
+                "type": "object",
+                "properties": {"backup_path": {"type": "string"}, "password": {"type": "string"}},
+                "required": ["backup_path", "password"],
+            },
+            handler=backup.restore_encrypted_backup,
+            requires_confirmation=lambda _args, cfg: f"Shall I restore that backup over your local data, {cfg.user_title}?",
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="run_diagnostics",
+            description="Run a quick health check on mic, wake word, Piper TTS, AI brains, GPU, and disk.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: diagnostics.run_diagnostics(config),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="start_ambience",
+            description="Play offline ambient focus soundscape: arc_hum, rain, brown_noise, or deep_space.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "description": "arc_hum, rain, brown_noise, or deep_space."},
+                    "volume": {"type": "number", "description": "Volume 0.05 to 1.0."},
+                },
+            },
+            handler=lambda kind="arc_hum", volume=0.45: amb.start(kind, volume),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="stop_ambience",
+            description="Stop playing any ambient focus soundscape.",
+            parameters={"type": "object", "properties": {}},
+            handler=amb.stop,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="engage_shield",
+            description="Engage gaming or focus shield mode (HUD overlay on, silence notifications, optional ambience).",
+            parameters={
+                "type": "object",
+                "properties": {"mode": {"type": "string", "enum": ["gaming", "focus"]}},
+            },
+            handler=lambda mode="gaming": sh.engage(mode),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="disengage_shield",
+            description="Disengage shield mode and restore previous settings.",
+            parameters={"type": "object", "properties": {}},
+            handler=sh.disengage,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="evening_recap",
+            description="Deliver an evening recap with screen time, focus cycles, timers, and upcoming events.",
+            parameters={"type": "object", "properties": {}},
+            handler=_evening_recap_tool,
+        )
+    )
+
     try:
         plm.load_into(reg)
     except Exception:

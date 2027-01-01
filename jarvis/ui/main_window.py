@@ -41,16 +41,19 @@ from jarvis.tools.clipboard import ClipboardHistoryManager
 from jarvis.tools.jarvis_extras import MemoryManager
 from jarvis.tools.meeting_notes import MeetingRecorder
 from jarvis.tools.notifications import NotificationWatcher
-from jarvis.tools.now_playing import AudioDucker
+from jarvis.tools.now_playing import AudioDucker, get_now_playing_data
 from jarvis.tools.plugin_loader import PluginManager
 from jarvis.tools.productivity import ProductivityManager
 from jarvis.tools.routines import RoutineManager
 from jarvis.tools.screen_time import ScreenTimeTracker
 from jarvis.tools.screen_watch import ScreenWatcher
 from jarvis.tools.second_brain import SecondBrain
+from jarvis.tools.shield_mode import ShieldModeManager
 from jarvis.tools.shortcuts import ShortcutManager
 from jarvis.tools.system_ctrl import get_system_status_data
+from jarvis.tools.teach_routine import RoutineTeacher
 from jarvis.tools.window_memory import WindowMemoryTracker
+from jarvis.ui.command_bar import QuickCommandBar
 from jarvis.ui.confirm_dialog import ConfirmActionDialog
 from jarvis.ui.dashboard_dialog import DashboardDialog
 from jarvis.ui.hud_overlay import StarkHudOverlay
@@ -59,6 +62,7 @@ from jarvis.ui.orb import ArcOrbWidget
 from jarvis.ui.settings_dialog import SettingsDialog
 from jarvis.ui.telemetry import TelemetryPanel
 from jarvis.ui.timer_overlay import TimerOverlay
+from jarvis.voice.ambience import AmbiencePlayer
 from jarvis.voice.chimes import play_alert_chime, play_wake_chime
 from jarvis.voice.speaker_lock import SpeakerLock
 from jarvis.voice.stt import SpeechToText
@@ -173,6 +177,8 @@ class JarvisMainWindow(QMainWindow):
     timer_overlay_prompt = Signal(str, str, object)
     timers_changed = Signal()
     hotkey_triggered = Signal()
+    command_bar_triggered = Signal()
+    now_playing_updated = Signal(str, str, bool)
     wake_triggered = Signal()
     busy_changed = Signal(bool)
     alert_triggered = Signal(str, str)
@@ -208,6 +214,8 @@ class JarvisMainWindow(QMainWindow):
         self.mini_orb.talk_requested.connect(self.trigger_voice_command)
         self.hud_overlay = StarkHudOverlay()
         self.hud_overlay.stop_requested.connect(self._stop_current_task)
+        self.command_bar = QuickCommandBar()
+        self.command_bar.command_submitted.connect(lambda txt: self.submit_text_command(txt, speak_reply=True))
 
         # Core components
         self.tts = TextToSpeech(
@@ -252,6 +260,13 @@ class JarvisMainWindow(QMainWindow):
             port=self.config.phone_remote_port,
         )
         self.routines = RoutineManager()
+        self.routine_teacher = RoutineTeacher(self.routines)
+        self.ambience = AmbiencePlayer()
+        self.shield_mode = ShieldModeManager(
+            on_overlay=lambda on: self.overlay_toggle_requested.emit(on),
+            notification_watcher=self.notification_watcher,
+            ambience=self.ambience,
+        )
         self.memories = MemoryManager()
         self.automations = AutomationManager(
             on_trigger=lambda name, cmd: self.automation_triggered.emit(name, cmd)
@@ -288,6 +303,9 @@ class JarvisMainWindow(QMainWindow):
             meeting_recorder=self.meeting_recorder,
             screen_time=self.screen_time,
             window_memory=self.window_memory,
+            routine_teacher=self.routine_teacher,
+            ambience=self.ambience,
+            shield_mode=self.shield_mode,
             productivity=self.productivity,
             routines=self.routines,
             memories=self.memories,
@@ -315,6 +333,10 @@ class JarvisMainWindow(QMainWindow):
             hotkey=self.config.global_hotkey,
             callback=lambda: self.hotkey_triggered.emit(),
         )
+        self.command_bar_listener = GlobalHotkeyListener(
+            hotkey=self.config.command_bar_hotkey,
+            callback=lambda: self.command_bar_triggered.emit(),
+        )
 
         # Connect signals
         self.state_changed.connect(self._apply_state_name)
@@ -326,6 +348,8 @@ class JarvisMainWindow(QMainWindow):
         self.timer_overlay_prompt.connect(self._show_timer_overlay_dialog)
         self.timers_changed.connect(self.timer_overlay.refresh)
         self.hotkey_triggered.connect(self._on_hotkey)
+        self.command_bar_triggered.connect(self.command_bar.toggle)
+        self.now_playing_updated.connect(self.hud_overlay.set_now_playing)
         self.wake_triggered.connect(self._on_wake)
         self.busy_changed.connect(self._set_busy)
         self.alert_triggered.connect(self._on_alert)
@@ -942,8 +966,11 @@ class JarvisMainWindow(QMainWindow):
         self._health_timer.stop()
         self.mini_orb.hide()
         self.hud_overlay.hide_overlay()
+        self.command_bar.hide()
         self.timer_overlay.shutdown()
         self.hotkey_listener.stop()
+        self.command_bar_listener.stop()
+        self.ambience.stop()
         self.ptt_listener.stop()
         self.wake_listener.stop()
         self.productivity.stop()
@@ -1095,6 +1122,23 @@ class JarvisMainWindow(QMainWindow):
             self.hud_overlay.set_stats(data)
         except Exception:
             pass
+        if self.hud_overlay.isVisible() and self.config.now_playing_overlay_enabled:
+            if not getattr(self, "_np_busy", False):
+                self._np_busy = True
+
+                def _poll_np() -> None:
+                    try:
+                        np = get_now_playing_data()
+                        t = str(np.get("title") or "").strip()
+                        a = str(np.get("artist") or "").strip()
+                        playing = "playing" in str(np.get("status") or "").lower()
+                        self.now_playing_updated.emit(t, a, playing)
+                    except Exception:
+                        pass
+                    finally:
+                        self._np_busy = False
+
+                threading.Thread(target=_poll_np, daemon=True).start()
 
     def _set_overlay_visible(self, visible: bool) -> None:
         if visible:
@@ -1432,6 +1476,7 @@ class JarvisMainWindow(QMainWindow):
         ok = self.hotkey_listener.start()
         if not ok and self.hotkey_listener.error:
             self.status_note.emit(self.hotkey_listener.error)
+        self.command_bar_listener.start()
 
     def _toggle_wake_word(self, checked: bool) -> None:
         self.config.wake_word_enabled = bool(checked)
