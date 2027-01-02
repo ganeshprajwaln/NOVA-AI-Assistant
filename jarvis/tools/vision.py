@@ -104,6 +104,48 @@ def _get_warm_gemini(api_key: str, model: str):
         return _CACHED_GEMINI
 
 
+def inspect_image_bytes(jpeg_bytes: bytes, question: str, config: JarvisConfig) -> str:
+    """Analyze a cropped image region (e.g. Snip-and-Ask) at full native sharpness via warm Gemini / Ollama."""
+    from jarvis.core.gemini_client import resolve_gemini_key
+
+    b64 = base64.b64encode(jpeg_bytes).decode("ascii")
+    prompt = (question or "Explain clearly what is in this screenshot region.").strip()
+    full_prompt = f"{prompt} Inspect carefully including small text and details. Answer briefly in 1-2 short spoken sentences with no markdown."
+
+    key = resolve_gemini_key(config.gemini_api_key)
+    if (config.ai_provider or "gemini").lower() == "gemini" and key:
+        try:
+            gc = _get_warm_gemini(key, config.gemini_model)
+            ans = gc.generate_vision_text(full_prompt, b64, temperature=0.1, timeout=15.0)
+            if ans:
+                return ans
+        except Exception as exc:
+            last_err = str(exc)
+        else:
+            last_err = ""
+    else:
+        last_err = ""
+
+    model = (config.vision_model or "qwen2.5vl:3b").strip()
+    try:
+        resp = requests.post(
+            f"{config.ollama_host.rstrip('/')}/api/chat",
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": full_prompt, "images": [b64]}],
+                "stream": False,
+                "keep_alive": "30m",
+                "options": {"temperature": 0.15, "num_predict": 100},
+            },
+            timeout=45.0,
+        )
+        resp.raise_for_status()
+        text = ((resp.json().get("message") or {}).get("content") or "").strip()
+        return text or "Couldn't describe that region."
+    except Exception as exc:
+        return f"Region analysis failed: {last_err or exc}"
+
+
 def inspect_screen(question: str, config: JarvisConfig) -> str:
     """Fast adaptive screen recognition: BitBlt capture + warm TLS Gemini + compact JPEG + Ollama fallback."""
     from jarvis.core.gemini_client import resolve_gemini_key

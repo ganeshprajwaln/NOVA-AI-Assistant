@@ -1,6 +1,6 @@
 ; N.O.V.A. MK-VII — Clean Shareable Windows Installer (Zero personal API keys included)
 #define MyAppName "N.O.V.A."
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.4.0"
 #define MyAppPublisher "N.O.V.A. Project"
 #define MyAppExeName "NOVA.exe"
 
@@ -13,7 +13,7 @@ DefaultDirName={autopf}\NOVA
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=output
-OutputBaseFilename=NOVA_Setup_v1.3
+OutputBaseFilename=NOVA_Setup_v1.4
 SetupIconFile=..\assets\nova.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/fast

@@ -19,7 +19,10 @@ from jarvis.tools import (
     gui_agent,
     gui_auto,
     jarvis_extras,
+    journal,
     media_apps,
+    media_converter,
+    news_markets,
     notifications,
     now_playing,
     power_ops,
@@ -30,7 +33,9 @@ from jarvis.tools import (
     ui_control,
     undo,
     vision,
+    window_layouts,
 )
+from jarvis.tools.habits_engine import HabitEngine
 from jarvis.tools.shield_mode import ShieldModeManager
 from jarvis.tools.teach_routine import RoutineTeacher
 from jarvis.voice.ambience import AmbiencePlayer
@@ -367,6 +372,38 @@ class ToolRegistry:
             return ("start_ambience", {"kind": "deep_space"})
         if text in {"gpu status", "gpu temp", "gpu usage"}:
             return ("get_gpu_status", {})
+        if text in {"list layouts", "show layouts", "window layouts"}:
+            return ("list_layouts", {})
+        if text in {"suggest habit", "what do i usually do", "habit suggestions"}:
+            return ("habit_suggestions", {})
+        if text in {"tech news", "latest tech news", "news headlines", "news"}:
+            return ("get_news", {"topic": "tech"})
+        if text in {"world news"}:
+            return ("get_news", {"topic": "world"})
+        if text in {"gaming news"}:
+            return ("get_news", {"topic": "gaming"})
+        if text in {"expense summary", "my expenses", "spending summary"}:
+            return ("expense_summary", {"days": 7})
+        if text in {"habit summary", "my habits"}:
+            return ("habit_summary", {"days": 7})
+        m = re.fullmatch(r"save\s+layout\s+(.+)", text)
+        if m:
+            return ("save_layout", {"name": m.group(1).strip()})
+        m = re.fullmatch(r"(?:load|restore|switch\s+to)\s+layout\s+(.+)", text)
+        if m:
+            return ("load_layout", {"name": m.group(1).strip()})
+        m = re.fullmatch(r"(?:check\s+)?(?:price\s+of\s+)?(bitcoin|btc|ethereum|eth|solana|sol|dogecoin|doge)(?:\s+price)?", text)
+        if m:
+            return ("get_crypto_price", {"coin": m.group(1).strip()})
+        m = re.fullmatch(r"stock\s+(?:price\s+)?([a-zA-Z]{1,6})", text)
+        if m:
+            return ("get_stock_price", {"symbol": m.group(1).strip().upper()})
+        m = re.fullmatch(r"log\s+(\d+(?:\.\d+)?)\s+(?:for|on)\s+(.+)", text)
+        if m:
+            return ("log_expense", {"amount": float(m.group(1)), "note": m.group(2).strip()})
+        m = re.fullmatch(r"mark\s+(.+?)\s+done", text)
+        if m:
+            return ("log_habit", {"name": m.group(1).strip()})
         m = re.fullmatch(r"(?:start\s+)?teach(?:ing)?\s+(?:me\s+)?(?:a\s+)?routine\s+(?:named\s+|called\s+)?(.+)", text)
         if m:
             return ("start_teaching_routine", {"name": m.group(1).strip()})
@@ -691,6 +728,7 @@ def build_default_registry(
     rt = routine_teacher or RoutineTeacher(rm)
     amb = ambience or AmbiencePlayer()
     sh = shield_mode or ShieldModeManager(on_overlay=on_overlay_toggle, notification_watcher=nw, ambience=amb)
+    he = HabitEngine()
     reg.routines = rm  # type: ignore[attr-defined]
 
     def _toggle_overlay(enabled: bool) -> str:
@@ -2706,6 +2744,180 @@ def build_default_registry(
             description="Deliver an evening recap with screen time, focus cycles, timers, and upcoming events.",
             parameters={"type": "object", "properties": {}},
             handler=_evening_recap_tool,
+        )
+    )
+
+    # ---------- v1.4 Pack: Window Layouts, Habits Engine, Media Converter, News/Markets, Journal ----------
+    reg.register(
+        ToolDefinition(
+            name="save_layout",
+            description="Save exact desktop window positions/sizes as a named layout workspace.",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=window_layouts.save_layout,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="load_layout",
+            description="Restore a saved multi-window layout workspace.",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=window_layouts.load_layout,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="list_layouts",
+            description="List saved window layout workspaces.",
+            parameters={"type": "object", "properties": {}},
+            handler=window_layouts.list_layouts,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="delete_layout",
+            description="Delete a saved window layout workspace.",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=window_layouts.delete_layout,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="habit_suggestions",
+            description="Suggest apps or routines based on locally learned hourly habits.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: he.suggest(),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="convert_image",
+            description="Convert an image between PNG, JPG, WEBP, BMP, and ICO formats.",
+            parameters={
+                "type": "object",
+                "properties": {"source": {"type": "string"}, "target_format": {"type": "string"}},
+                "required": ["source", "target_format"],
+            },
+            handler=media_converter.convert_image,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="merge_pdfs",
+            description="Merge two or more PDF files into one.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "sources": {"type": "array", "items": {"type": "string"}},
+                    "output_name": {"type": "string"},
+                },
+                "required": ["sources"],
+            },
+            handler=media_converter.merge_pdfs,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="split_pdf",
+            description="Extract a page range from a PDF into a new file.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string"},
+                    "start_page": {"type": "integer"},
+                    "end_page": {"type": "integer"},
+                },
+                "required": ["source", "start_page", "end_page"],
+            },
+            handler=media_converter.split_pdf,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="extract_audio",
+            description="Extract MP3 audio from a video file (requires FFmpeg).",
+            parameters={"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]},
+            handler=media_converter.extract_audio,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="compress_video",
+            description="Compress a video file for easy Discord sharing (requires FFmpeg).",
+            parameters={"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]},
+            handler=media_converter.compress_video_for_discord,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="get_news",
+            description="Read top headlines from RSS feeds (tech, world, science, gaming).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "tech, world, science, or gaming."},
+                    "limit": {"type": "integer"},
+                },
+            },
+            handler=lambda topic="tech", limit=4: news_markets.get_news_headlines(topic, limit),
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="get_crypto_price",
+            description="Get live cryptocurrency price via CoinGecko (e.g. bitcoin, ethereum, solana).",
+            parameters={
+                "type": "object",
+                "properties": {"coin": {"type": "string"}, "currency": {"type": "string"}},
+            },
+            handler=news_markets.get_crypto_price,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="get_stock_price",
+            description="Get live stock ticker quote (e.g. NVDA, AAPL, TSLA).",
+            parameters={"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]},
+            handler=news_markets.get_stock_price,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="log_expense",
+            description="Log a personal expense locally (e.g. 250 for lunch).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "amount": {"type": "number"},
+                    "category": {"type": "string"},
+                    "note": {"type": "string"},
+                },
+                "required": ["amount"],
+            },
+            handler=journal.log_expense,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="expense_summary",
+            description="Summarize locally logged expenses over the last N days.",
+            parameters={"type": "object", "properties": {"days": {"type": "integer"}}},
+            handler=journal.expense_summary,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="log_habit",
+            description="Mark a daily habit as completed (e.g. workout, reading).",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=journal.log_habit,
+        )
+    )
+    reg.register(
+        ToolDefinition(
+            name="habit_summary",
+            description="Show habit completion counts over the last N days.",
+            parameters={"type": "object", "properties": {"days": {"type": "integer"}}},
+            handler=journal.habit_summary,
         )
     )
 

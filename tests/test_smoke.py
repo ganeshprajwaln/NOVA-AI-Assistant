@@ -20,12 +20,16 @@ from jarvis.tools import (  # noqa: E402
     backup,
     downloads_cleaner,
     git_assistant,
+    journal,
+    media_converter,
     smart_home,
     snippets,
     translator,
     undo,
     vision,
+    window_layouts,
 )
+from jarvis.tools.habits_engine import HabitEngine
 from jarvis.tools.registry import build_default_registry  # noqa: E402
 from jarvis.tools.routines import RoutineManager  # noqa: E402
 from jarvis.tools.shield_mode import ShieldModeManager  # noqa: E402
@@ -44,7 +48,7 @@ def main() -> None:
     schemas = reg.ollama_schemas()
     decls = ollama_tools_to_gemini(schemas)[0]["functionDeclarations"]
     assert len(schemas) == len(decls), (len(schemas), len(decls))
-    assert len(schemas) >= 145, f"Expected >=145 tools, got {len(schemas)}"
+    assert len(schemas) >= 160, f"Expected >=160 tools, got {len(schemas)}"
 
     # Confirm all destructive/outbound tools are confirmation-gated
     for name, args in [
@@ -129,6 +133,35 @@ def main() -> None:
     assert vision._DETAIL_RE.search("read the error code")
     assert git_assistant._resolve_repo_dir("") == Path(ROOT)
     assert downloads_cleaner._category_for(Path("clip.mp4")) == "Videos"
+
+    # v1.4 tools sanity
+    assert "No saved window layouts" in window_layouts.list_layouts()
+    he = HabitEngine()
+    for _ in range(3):
+        he.record_app("discord", hour=20)
+    assert "Discord" in he.suggest(hour=20)
+    assert "Logged 250.00" in journal.log_expense(250, "food", "lunch")
+    assert "250.00" in journal.expense_summary(7)
+    assert "workout" in journal.log_habit("workout")
+    assert "workout: 1x" in journal.habit_summary(7)
+    # Image conversion roundtrip
+    from PIL import Image
+
+    tmp_img = Path(os.environ["LOCALAPPDATA"]) / "sample.png"
+    Image.new("RGB", (16, 16), (0, 240, 255)).save(tmp_img)
+    assert "sample.jpg" in media_converter.convert_image(str(tmp_img), "jpg")
+    # v1.4 fast-paths
+    for phrase, exp in [
+        ("save layout coding", "save_layout"),
+        ("load layout coding", "load_layout"),
+        ("tech news", "get_news"),
+        ("bitcoin price", "get_crypto_price"),
+        ("stock nvda", "get_stock_price"),
+        ("log 250 for lunch", "log_expense"),
+        ("mark workout done", "log_habit"),
+    ]:
+        fp = reg.match_fast_path(phrase)
+        assert fp and fp[0] == exp, f"v1.4 fast path mismatch: {phrase!r} -> {fp}"
     undo.GLOBAL_UNDO.clear()
 
     print(f"SMOKE_OK version={jarvis.__version__} tools={len(schemas)}")
