@@ -144,6 +144,7 @@ class JarvisConfig:
     home_assistant_url: str = ""
     home_assistant_token: str = ""
     command_bar_hotkey: str = "alt+space"
+    snip_hotkey: str = "ctrl+shift+s"
     now_playing_overlay_enabled: bool = True
 
     # Safety

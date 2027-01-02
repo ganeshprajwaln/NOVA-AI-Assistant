@@ -1,10 +1,20 @@
 # N.O.V.A. MK-VII — Sci-Fi Desktop AI Assistant
 
-A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **Spotlight quick command bar (`Alt+Space`)**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **147 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
+A **TRON / Iron Man-styled Windows desktop AI assistant** combining a **3-column holographic command deck**, **non-intrusive floating corner HUD overlays**, **Spotlight quick command bar (`Alt+Space`)**, **persistent digital timers/Pomodoro/stopwatch**, **custom `"Nova"` wake word with offline voice lock**, **British neural offline voice (Piper TTS)**, **Whisper `small.en` STT**, **voice confirmations**, **164 PC control & companion tools**, and **hybrid Gemini API + local Ollama (`qwen2.5:7b`) failover**.
 
 > **Zero secrets included:** On first launch, a clean Setup Wizard asks each user to paste their **own** free [Gemini API key](https://aistudio.google.com/apikey) (or choose 100% offline **Ollama**). All keys, notes, voiceprints, screen-time DBs, plugins, routines, and logs stay strictly in `%LOCALAPPDATA%\Jarvis\`.
 
-## What's New in v1.3.0
+## What's New in v1.4.0
+- **Snip-and-Ask Region Vision (`Ctrl+Shift+S`)**: Drag a box around anything on screen for instant full-sharpness analysis.
+- **Window Layout Workspaces**: `"save layout coding"`, `"load layout coding"`, `"list layouts"`.
+- **Smart Habit & Context Engine**: On-device recurring app-by-hour suggestions (`"suggest habit"`).
+- **Local File & Media Converter**: Image conversion (`PNG`/`JPG`/`WEBP`/`BMP`/`ICO`), PDF merge/split, plus optional FFmpeg audio extraction and Discord video compression.
+- **Live News & Markets**: Zero-key RSS headlines (`"tech news"`, `"world news"`, `"gaming news"`), CoinGecko crypto prices (`"bitcoin price"`), and Yahoo Finance stocks (`"stock NVDA"`).
+- **Quick Voice Expense & Habit Logger**: `"log 250 for lunch"`, `"expense summary"`, `"mark workout done"`, `"habit summary"`.
+- **Richer System Tray Quick-Menu**: Quick toggles for Spotlight Bar, Snip-and-Ask, Shield Mode, Ambient Soundscapes, Pomodoro, and Diagnostics.
+- **Full [`CHANGELOG.md`](CHANGELOG.md)** and security files (`SECURITY.md`, `CODEOWNERS`, `dependabot.yml`).
+
+## What's Included From v1.3.0
 - **Spotlight Quick Command Bar (`Alt+Space`)**: Floating translucent command palette over any app — type a command, hit Enter, done.
 - **NVIDIA GPU Telemetry in Resource Pill**: Live GPU load, temperature (`G51°`), and VRAM via cached `nvidia-smi`.
 - **Mini "Now Playing" Overlay Pill**: Compact bottom-left track badge showing active song title & artist (auto-hides when paused).
@@ -68,7 +78,7 @@ Or launch console-free with `run_nova.bat` / `launch_nova.pyw`.
 .\.venv\Scripts\pyinstaller.exe --noconfirm --clean nova.spec
 # Then compile installer\nova_setup.iss with Inno Setup 6
 ```
-Produces a clean, key-free `installer\output\NOVA_Setup_v1.3.exe`.
+Produces a clean, key-free `installer\output\NOVA_Setup_v1.4.exe`.
 
 ## License & Contributing
 Released under the [MIT License](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [`examples/hello_plugin.py`](examples/hello_plugin.py) to add your own tools.

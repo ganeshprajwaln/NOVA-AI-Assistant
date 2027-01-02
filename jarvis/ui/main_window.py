@@ -52,6 +52,7 @@ from jarvis.tools.shield_mode import ShieldModeManager
 from jarvis.tools.shortcuts import ShortcutManager
 from jarvis.tools.system_ctrl import get_system_status_data
 from jarvis.tools.teach_routine import RoutineTeacher
+from jarvis.tools.vision import inspect_image_bytes
 from jarvis.tools.window_memory import WindowMemoryTracker
 from jarvis.ui.command_bar import QuickCommandBar
 from jarvis.ui.confirm_dialog import ConfirmActionDialog
@@ -59,6 +60,7 @@ from jarvis.ui.dashboard_dialog import DashboardDialog
 from jarvis.ui.hud_overlay import StarkHudOverlay
 from jarvis.ui.mini_orb import MiniOrbOverlay
 from jarvis.ui.orb import ArcOrbWidget
+from jarvis.ui.region_snipper import RegionSnipper
 from jarvis.ui.settings_dialog import SettingsDialog
 from jarvis.ui.telemetry import TelemetryPanel
 from jarvis.ui.timer_overlay import TimerOverlay
@@ -178,6 +180,7 @@ class JarvisMainWindow(QMainWindow):
     timers_changed = Signal()
     hotkey_triggered = Signal()
     command_bar_triggered = Signal()
+    snip_triggered = Signal()
     now_playing_updated = Signal(str, str, bool)
     wake_triggered = Signal()
     busy_changed = Signal(bool)
@@ -216,6 +219,8 @@ class JarvisMainWindow(QMainWindow):
         self.hud_overlay.stop_requested.connect(self._stop_current_task)
         self.command_bar = QuickCommandBar()
         self.command_bar.command_submitted.connect(lambda txt: self.submit_text_command(txt, speak_reply=True))
+        self.region_snipper = RegionSnipper()
+        self.region_snipper.region_captured.connect(self._on_region_snipped)
 
         # Core components
         self.tts = TextToSpeech(
@@ -337,6 +342,10 @@ class JarvisMainWindow(QMainWindow):
             hotkey=self.config.command_bar_hotkey,
             callback=lambda: self.command_bar_triggered.emit(),
         )
+        self.snip_listener = GlobalHotkeyListener(
+            hotkey=self.config.snip_hotkey,
+            callback=lambda: self.snip_triggered.emit(),
+        )
 
         # Connect signals
         self.state_changed.connect(self._apply_state_name)
@@ -349,6 +358,7 @@ class JarvisMainWindow(QMainWindow):
         self.timers_changed.connect(self.timer_overlay.refresh)
         self.hotkey_triggered.connect(self._on_hotkey)
         self.command_bar_triggered.connect(self.command_bar.toggle)
+        self.snip_triggered.connect(self.region_snipper.start_snip)
         self.now_playing_updated.connect(self.hud_overlay.set_now_playing)
         self.wake_triggered.connect(self._on_wake)
         self.busy_changed.connect(self._set_busy)
@@ -902,6 +912,32 @@ class JarvisMainWindow(QMainWindow):
         act_talk.triggered.connect(self.trigger_voice_command)
         menu.addAction(act_talk)
 
+        act_bar = QAction("Quick Command Bar (Alt+Space)", self)
+        act_bar.triggered.connect(self.command_bar.toggle)
+        menu.addAction(act_bar)
+
+        act_snip = QAction("Snip & Ask Region (Ctrl+Shift+S)", self)
+        act_snip.triggered.connect(self.region_snipper.start_snip)
+        menu.addAction(act_snip)
+
+        menu.addSeparator()
+        shield_menu = menu.addMenu("Shield Mode")
+        shield_menu.addAction("Engage Gaming Shield", lambda: self.submit_text_command("gaming shield", speak_reply=True))
+        shield_menu.addAction("Engage Focus Shield", lambda: self.submit_text_command("focus shield", speak_reply=True))
+        shield_menu.addAction("Shield Off", lambda: self.submit_text_command("shield off", speak_reply=True))
+
+        amb_menu = menu.addMenu("Ambient Soundscape")
+        amb_menu.addAction("Arc Reactor Hum", lambda: self.submit_text_command("play arc hum", speak_reply=True))
+        amb_menu.addAction("Soft Rain", lambda: self.submit_text_command("play rain", speak_reply=True))
+        amb_menu.addAction("Brown Noise", lambda: self.submit_text_command("play brown noise", speak_reply=True))
+        amb_menu.addAction("Deep Space Drone", lambda: self.submit_text_command("play deep space", speak_reply=True))
+        amb_menu.addSeparator()
+        amb_menu.addAction("Stop Ambience", lambda: self.submit_text_command("stop ambience", speak_reply=True))
+
+        menu.addAction("Start Focus Pomodoro (25/5)", lambda: self.submit_text_command("start focus mode", speak_reply=True))
+        menu.addAction("Run Diagnostics", lambda: self.submit_text_command("run diagnostics", speak_reply=True))
+        menu.addSeparator()
+
         self.act_wake_toggle = QAction(f"Wake Word ('{self.config.wake_word_phrase.title()}')", self)
         self.act_wake_toggle.setCheckable(True)
         self.act_wake_toggle.setChecked(self.config.wake_word_enabled)
@@ -967,9 +1003,11 @@ class JarvisMainWindow(QMainWindow):
         self.mini_orb.hide()
         self.hud_overlay.hide_overlay()
         self.command_bar.hide()
+        self.region_snipper.hide()
         self.timer_overlay.shutdown()
         self.hotkey_listener.stop()
         self.command_bar_listener.stop()
+        self.snip_listener.stop()
         self.ambience.stop()
         self.ptt_listener.stop()
         self.wake_listener.stop()
@@ -1477,6 +1515,28 @@ class JarvisMainWindow(QMainWindow):
         if not ok and self.hotkey_listener.error:
             self.status_note.emit(self.hotkey_listener.error)
         self.command_bar_listener.start()
+        self.snip_listener.start()
+
+    def _on_region_snipped(self, jpeg_bytes: bytes) -> None:
+        self.status_note.emit("Analyzing selected region...")
+        self.state_changed.emit(AssistantState.THINKING.value)
+
+        def _worker() -> None:
+            try:
+                ans = inspect_image_bytes(
+                    jpeg_bytes,
+                    "Briefly explain what is shown in this screenshot region.",
+                    self.config,
+                )
+            except Exception as exc:
+                ans = f"Couldn't analyze that region: {exc}"
+            self.message_added.emit("assistant", ans)
+            if self.config.tts_enabled:
+                self.tts.speak(ans)
+            else:
+                self.state_changed.emit(AssistantState.IDLE.value)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_wake_word(self, checked: bool) -> None:
         self.config.wake_word_enabled = bool(checked)
